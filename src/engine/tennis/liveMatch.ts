@@ -8,6 +8,7 @@ import { simulateGame, simulatePoint, emptyMatchStats, simulateTennisMatch } fro
 import { emitNews } from '@/engine/common/news';
 import { clamp } from '@/lib/util/math';
 import { currentOrNextTournament, awardRankingPoints, recomputeRanking } from '@/engine/tennis/tournament';
+import { applyTravel } from '@/engine/tennis/travel';
 import { pointsForRound } from '@/data/demo/tennis';
 import { type CoachPlan, withCoachPlan, maxCoachCalls, planLabel, callCoach } from '@/engine/tennis/coaching';
 import {
@@ -89,6 +90,7 @@ export function startTennisLive(save: Save, rng: Rng): TennisLiveState | null {
   if (!me || !save.tennis) return null;
   ensureTourDepth(save, rng);
   const tournament = currentOrNextTournament(save);
+  if (tournament) applyTravel(save, tournament, save.world.date, rng);
 
   let stage: 'qualifying' | 'main' | 'exhibition' = 'exhibition';
   let qualRound: number | undefined;

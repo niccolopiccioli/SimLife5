@@ -7,6 +7,7 @@ import {
   getRaceWeekend, completeRaceWeekend, buildWeekendRecap, clearRaceWeekend, findNextRace,
 } from '@/engine/f1/raceWeekend';
 import { simulateTournament, endTennisSeason, nextTournamentDate, isTennisSeasonEnd, tournamentsOnDate, pickUserTournament, applySkipPressure } from '@/engine/tennis/tournament';
+import { applyTravel } from '@/engine/tennis/travel';
 import { ensureAtpCalendar, categoryRank } from '@/data/demo/tennis';
 import {
   assembleEntryLists, ensureTourDepth, runQualifying, setUserQualCampaign, userWantsToPlay,
@@ -325,6 +326,8 @@ function simulateTennisRange(save: Save, days: number): unknown[] {
           const q = runQualifying(save, tournament, rngT, qualifying);
           main = [...main, ...q.winners];
         }
+        // Trasferta e carico calendario per il giocatore controllato.
+        if (mine) applyTravel(save, tournament, currentDate, rngT);
         const leftovers = save.tennis!.players
           .filter(p => !used.has(p.id) && p.injured.length === 0 && !p.retired && (eventOf.get(p.id) ?? tournament.id) === tournament.id)
           .sort((a, b) => a.ranking - b.ranking);

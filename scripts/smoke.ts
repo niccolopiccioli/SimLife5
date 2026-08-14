@@ -170,6 +170,24 @@ async function main() {
   defender.rankingPoints = 0;
   defender.pointsToDefend = {};
 
+  // ---- TENNIS: TRASFERTE E CALENDARIO (v0.8.16) ----
+  const { buildTennisPlayer } = await import('@/lib/career/identity');
+  const { previewTravel, applyTravel, setTravelState } = await import('@/engine/tennis/travel');
+  const { bestSurface } = await import('@/engine/tennis/surfaceForm');
+  const tnSave = await createNewSave({
+    sport: 'tennis', mode: 'tennis_player', name: 'Smoke TN', difficulty: 'Normale',
+    player: buildTennisPlayer({ packageId: 'clayking', difficulty: 'Normale', firstName: 'Luca', lastName: 'Bronzo', nationality: 'IT' }),
+  });
+  const tnMe = tnSave.tennis!.players.find(p => p.id === tnSave.controlledAthleteId)!;
+  setTravelState(tnSave, { lastDate: '2026-01-05', lastRegion: 'europe', lastTournamentId: 'x', consecutiveWeeks: 1 });
+  const usTour = tnSave.tennis!.tournaments.find(t => t.country === 'US')!;
+  const load = previewTravel(tnSave, usTour, '2026-01-12');
+  summary('Travel preview penalizes intercontinental hops', !!load.hop && load.fatigueDelta > 0, `+${load.fatigueDelta} fatica, rischio ${(load.injuryChance * 100).toFixed(0)}%`);
+  const fatBefore = tnMe.fatigue;
+  applyTravel(tnSave, usTour, '2026-01-12', new Rng('smoke:travel'));
+  summary('applyTravel adds calendar load fatigue', tnMe.fatigue > fatBefore, `${fatBefore} → ${Math.round(tnMe.fatigue)}`);
+  summary('bestSurface picks from skills', ['hard', 'clay', 'grass'].includes(bestSurface(tnMe)), bestSurface(tnMe));
+
   // ---- CAREER CREATION: football_manager ----
   const save = await createNewSave({
     sport: 'football', mode: 'football_manager', name: 'Smoke Calcio', difficulty: 'Normale',

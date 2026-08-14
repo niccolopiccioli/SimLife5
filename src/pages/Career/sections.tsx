@@ -17,6 +17,8 @@ import { formatCupScore } from '@/engine/football/cup';
 import { championshipDriverStandings, championshipConstructorStandings, nextRaceDate } from '@/engine/f1/calendar';
 import { officialGpName } from '@/engine/f1/gpNames';
 import { nextTournamentDate, currentOrNextTournament, tournamentsOnDate, isMandatoryEntry, totalPointsToDefend } from '@/engine/tennis/tournament';
+import { previewTravel } from '@/engine/tennis/travel';
+import { bestSurface } from '@/engine/tennis/surfaceForm';
 import { getTourRun, runRoundLabel } from '@/engine/tennis/draw';
 import { categoryLabel } from '@/data/demo/tennis';
 import { describeEntry, entryLabel } from '@/engine/tennis/qualifying';
@@ -2727,11 +2729,18 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
   const upcoming = save.tennis!.calendar.filter(c => c.date >= save.world.date);
   const defendingTotal = me ? totalPointsToDefend(me) : 0;
   return (
-    <Card title="Scegli i tornei" subtitle="Iscrizione, taglio tabellone e qualificazioni. Un torneo a settimana.">
+    <Card title="Scegli i tornei" subtitle="Iscrizione, punti difesi, trasferte e superfici. Un torneo a settimana.">
       {me && defendingTotal > 0 && (
         <p className="text-xs text-ink-muted mb-2">
           Hai <span className="text-amber-300 font-semibold">{defendingTotal} pt da difendere</span> nelle prossime settimane:
           saltare un torneo significa perderli alla data dell'edizione.
+        </p>
+      )}
+      {me && (
+        <p className="text-xs text-ink-muted mb-2">
+          Fatica attuale <span className="font-semibold text-slate-200">{Math.round(me.fatigue)}</span>
+          {' · '}Superficie migliore: <span className="font-semibold text-slate-200">{bestSurface(me) === 'clay' ? 'Terra' : bestSurface(me) === 'grass' ? 'Erba' : 'Cemento'}</span>
+          {' · '}Forma {me.form > 0 ? '+' : ''}{me.form.toFixed(1)}
         </p>
       )}
       <ul className="space-y-1 text-sm">
@@ -2744,6 +2753,8 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
           const blocked = entry.status === 'ineligible';
           const defending = me?.pointsToDefend?.[t.id] ?? 0;
           const mandatory = me ? isMandatoryEntry(me, t) : false;
+          const load = me ? previewTravel(save, t, c.date) : null;
+          const surfSkill = me ? (me.surface[t.surface] ?? 60) : 0;
           return (
             <li key={c.tournamentId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5">
               <div className="min-w-0">
@@ -2756,6 +2767,13 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
                 </Badge>
                 {defending > 0 && <Badge tone="warn">Difendi {defending} pt</Badge>}
                 {mandatory && <Badge tone="gold">Obbligatorio</Badge>}
+                {load && (
+                  <Badge tone={load.fatigueDelta > 6 ? 'bad' : load.fatigueDelta > 0 ? 'warn' : 'ok'}>
+                    {load.label} {load.fatigueDelta >= 0 ? '+' : ''}{load.fatigueDelta} fatica
+                  </Badge>
+                )}
+                {load && load.injuryChance >= 0.04 && <Badge tone="bad">Rischio {(load.injuryChance * 100).toFixed(0)}%</Badge>}
+                {me && <Badge tone={surfSkill >= 75 ? 'ok' : surfSkill >= 60 ? 'brand' : 'soft'}>{surfSkill} {surface}</Badge>}
                 <span className="text-[10px] text-ink-dim ml-1">
                   {surface} · MD #{entry.directCutoff}
                   {t.indoor ? ' · Indoor' : (getStoredConditions(save, t.id)?.label ? ` · ${getStoredConditions(save, t.id)!.label}` : '')}

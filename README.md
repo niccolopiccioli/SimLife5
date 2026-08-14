@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.15-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.16-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,17 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.15)
+## 🧠 Cosa c'è dentro (v0.8.16)
+
+<details><summary><b>🎾 Tennis — Trasferte e calendario (v0.8.16)</b></summary>
+
+- **Fatica da trasferta**: voli intercontinentali, settimane consecutive e Slam best-of-5 costano fatica,
+  con rischio infortunio legato al carico — il sistema travel è ora cablato nella simulazione settimanale
+  e nei match live
+- **Scelta tornei informata**: "Scegli tornei" mostra per ogni evento il costo di fatica previsto
+  (etichetta trasferta + delta), il rischio infortunio e la tua skill sulla superficie
+- **Stato atleta in testa**: fatica attuale, superficie migliore e forma sempre visibili durante la scelta
+</details>
 
 <details><summary><b>🎾 Tennis — Punti da difendere (v0.8.15)</b></summary>
 
