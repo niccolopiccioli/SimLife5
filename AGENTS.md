@@ -190,6 +190,12 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Nazionali calcio: finestre FIFA, convocazioni, caps, assenze — `engine/football/internationals.ts`
 
+## Completato in v0.8.17
+
+- Ranking live: ricalcolo a ogni round dei tornei simulati — `simulateTournament`
+- Proiezione ranking in Match Live: posizione attuale + "Vinci → ~#N" prima di ogni turno — `projectedRank`
+- Smoke test: projectedRank (proiezione vittoria + zero extra)
+
 ## Completato in v0.8.16
 
 - Trasferte cablate nella simulazione: `applyTravel` chiamato nel weekly sim e nei match live — voli, back-to-back e Slam costano fatica e rischio infortunio

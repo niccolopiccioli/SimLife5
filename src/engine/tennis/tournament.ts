@@ -70,6 +70,7 @@ export function simulateTournament(
       next.push(winner);
     }
     current = next;
+    recomputeRanking(save);
   }
   const champion = current[0];
   const finalMatch = matches.find(m => m.round === round && m.winnerId === champion.id);
@@ -285,6 +286,17 @@ export function recomputeRanking(save: Save): void {
     p.ranking = i + 1;
     if (p.bestRanking === 0 || p.ranking < p.bestRanking) p.bestRanking = p.ranking;
   });
+}
+
+/** Posizione proiettata se il giocatore guadagnasse extraPts (ranking live). */
+export function projectedRank(save: Save, player: TennisPlayer, extraPts: number): number {
+  if (!save.tennis) return player.ranking;
+  const target = player.rankingPoints + extraPts;
+  let above = 0;
+  for (const p of save.tennis.players) {
+    if (p.id !== player.id && p.rankingPoints > target) above++;
+  }
+  return above + 1;
 }
 
 export function nextTournamentDate(save: Save, after?: string): string | null {

@@ -16,11 +16,11 @@ import { getCupRuns, statusLabel } from '@/engine/football/cupTrack';
 import { formatCupScore } from '@/engine/football/cup';
 import { championshipDriverStandings, championshipConstructorStandings, nextRaceDate } from '@/engine/f1/calendar';
 import { officialGpName } from '@/engine/f1/gpNames';
-import { nextTournamentDate, currentOrNextTournament, tournamentsOnDate, isMandatoryEntry, totalPointsToDefend } from '@/engine/tennis/tournament';
+import { nextTournamentDate, currentOrNextTournament, tournamentsOnDate, isMandatoryEntry, totalPointsToDefend, projectedRank } from '@/engine/tennis/tournament';
 import { previewTravel } from '@/engine/tennis/travel';
 import { bestSurface } from '@/engine/tennis/surfaceForm';
 import { getTourRun, runRoundLabel } from '@/engine/tennis/draw';
-import { categoryLabel } from '@/data/demo/tennis';
+import { categoryLabel, pointsForRound } from '@/data/demo/tennis';
 import { describeEntry, entryLabel } from '@/engine/tennis/qualifying';
 import { conditionsForKind, getStoredConditions } from '@/engine/tennis/conditions';
 import { useGameStore } from '@/store/useGameStore';
@@ -1977,7 +1977,7 @@ function StandingsSection({ save }: { save: Save }) {
   }
   // tennis
   return (
-    <Card title="Ranking ATP" subtitle="Aggiornato dopo ogni torneo">
+    <Card title="Ranking ATP" subtitle="Aggiornato live a ogni round dei tornei">
       {me && (
         <div className="flex flex-wrap gap-2 mb-2 text-xs text-ink-muted">
           <span>{me.firstName} {me.lastName} · #{me.ranking} · {me.rankingPoints} pt</span>
@@ -3609,12 +3609,18 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
           <div className="space-y-4 py-2">
             <div className="text-center">
               <div className="font-semibold">{me.firstName} {me.lastName} · #{me.ranking}</div>
-              {nextT && (
-                <div className="text-xs text-ink-muted mt-1">
-                  {nextT.name} · {nextT.city}
-                  {' '}<Badge tone="soft">{nextT.surface === 'clay' ? 'Terra' : nextT.surface === 'grass' ? 'Erba' : nextT.indoor ? 'Indoor' : 'Hard'}</Badge>
-                </div>
-              )}
+            {nextT && (
+              <div className="text-xs text-ink-muted mt-1">
+                {nextT.name} · {nextT.city}
+                {' '}<Badge tone="soft">{nextT.surface === 'clay' ? 'Terra' : nextT.surface === 'grass' ? 'Erba' : nextT.indoor ? 'Indoor' : 'Hard'}</Badge>
+              </div>
+            )}
+            {!runForNext && nextT && (
+              <div className="flex flex-wrap gap-1.5 justify-center mt-2">
+                <Badge tone="brand">Ranking live #{me.ranking}</Badge>
+                <Badge tone="ok">Vinci il 1° turno → ~#{projectedRank(save, me, pointsForRound(nextT.category, 1, nextT.drawSize))}</Badge>
+              </div>
+            )}
             </div>
             {runForNext?.eliminated && (
               <EmptyState title="Eliminato da questo torneo" hint="Avanza il tempo verso il prossimo evento." />
@@ -3627,6 +3633,12 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
                 <div className="text-[10px] uppercase tracking-wider text-ink-dim">{runRoundLabel(runForNext, nextT?.drawSize ?? 32)}</div>
                 <div className="font-black mt-1">vs {runForNext.nextOpponentName}</div>
                 <div className="text-xs text-ink-muted">#{runForNext.nextOpponentRank}</div>
+                {nextT && (
+                  <div className="flex flex-wrap gap-1.5 justify-center mt-2">
+                    <Badge tone="brand">Ranking live #{me.ranking}</Badge>
+                    <Badge tone="ok">Vinci → ~#{projectedRank(save, me, pointsForRound(nextT.category, Math.max(1, runForNext.round), nextT.drawSize))}</Badge>
+                  </div>
+                )}
               </div>
             )}
             {!runForNext?.eliminated && !runForNext?.champion && (

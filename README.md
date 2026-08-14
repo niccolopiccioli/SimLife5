@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.16-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.17-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,14 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.16)
+## 🧠 Cosa c'è dentro (v0.8.17)
+
+<details><summary><b>🎾 Tennis — Ranking live (v0.8.17)</b></summary>
+
+- **Ranking aggiornato a ogni round** dei tornei simulati, non solo a fine evento
+- **Proiezione live in Match Live**: prima di ogni match vedi la tua posizione attuale
+  e dove arriveresti vincendo il prossimo turno — ogni partita è una decisione di classifica
+</details>
 
 <details><summary><b>🎾 Tennis — Trasferte e calendario (v0.8.16)</b></summary>
 

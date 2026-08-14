@@ -188,6 +188,15 @@ async function main() {
   summary('applyTravel adds calendar load fatigue', tnMe.fatigue > fatBefore, `${fatBefore} → ${Math.round(tnMe.fatigue)}`);
   summary('bestSurface picks from skills', ['hard', 'clay', 'grass'].includes(bestSurface(tnMe)), bestSurface(tnMe));
 
+  // ---- TENNIS: RANKING LIVE (v0.8.17) ----
+  const { projectedRank } = await import('@/engine/tennis/tournament');
+  tnSave.tennis!.players.forEach((p, i) => { if (p.id !== tnMe.id) p.rankingPoints = i < 10 ? 800 + i : 10 + i; });
+  tnMe.rankingPoints = 500;
+  const projWin = projectedRank(tnSave, tnMe, 400);
+  const projCur = projectedRank(tnSave, tnMe, 0);
+  summary('projectedRank projects live ranking on win', projWin === 1, `#${projWin} con +400 pt`);
+  summary('projectedRank matches current rank with zero extra', projCur === 11, `#${projCur}`);
+
   // ---- CAREER CREATION: football_manager ----
   const save = await createNewSave({
     sport: 'football', mode: 'football_manager', name: 'Smoke Calcio', difficulty: 'Normale',
