@@ -190,6 +190,12 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Nazionali calcio: finestre FIFA, convocazioni, caps, assenze — `engine/football/internationals.ts`
 
+## Completato in v0.8.18
+
+- AI mercato: finestre rispettate (gen/lug-ago), caccia al potenziale con news, svecchiamento rose — `worldAi.ts`
+- Fix filtri venditore (`>16` → `>13`): il mercato AI era di fatto morto, ora gira davvero
+- Smoke test: finestre aperte/chiuse + svecchiamento rose
+
 ## Completato in v0.8.17
 
 - Ranking live: ricalcolo a ogni round dei tornei simulati — `simulateTournament`

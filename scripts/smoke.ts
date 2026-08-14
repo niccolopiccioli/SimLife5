@@ -214,6 +214,18 @@ async function main() {
 
   summary('Career save created (football manager)', !!save.football && !!save.clubId, `Clubs: ${save.football!.clubs.length}`);
 
+  // ---- CALCIO: AI MERCATO INTELLIGENTE (v0.8.18) ----
+  const { transferWindowOpen, pruneAgingSquad } = await import('@/engine/common/worldAi');
+  const clubToAge = save.football!.clubs.find(c => c.id !== save.clubId)!;
+  const oldP = clubToAge.players[0];
+  oldP.birthDate = '1980-05-05';
+  const released = pruneAgingSquad(save, clubToAge);
+  summary('Aging AI squads release veterans', released >= 1 && !clubToAge.players.some(p => p.id === oldP.id), `${released} svincolato`);
+  summary('AI transfer window open in August', transferWindowOpen(save), `mese ${save.world.date.slice(5, 7)}`);
+  save.world.date = '2026-03-15';
+  summary('AI transfer window closed in March', !transferWindowOpen(save), 'mercato fermo fuori finestra');
+  save.world.date = today;
+
   const { loanOut, loanIn, loanableTargets, getSeniorLoans, recallLoan: recallSenior, tickSeniorLoans } = await import('@/engine/football/loans');
   const userSquad = save.football!.clubs.find(c => c.id === save.clubId)!;
   const loanCand = userSquad.players.find(p => p.id !== userSquad.tactics.captainId && p.position !== 'GK') ?? userSquad.players[2];

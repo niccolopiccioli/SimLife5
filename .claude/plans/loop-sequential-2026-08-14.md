@@ -44,17 +44,13 @@ Altrimenti priorità assoluta a: 1) sistemi di simulazione · 2) AI decisionale 
 
 ## Lavoro in corso
 
-**Focus attuale (dal committente)**: TENNIS finché non ha i 4 pilastri:
-1. punti difesi anno su anno · 2. ranking live nei tornei · 3. scelta tornei strategica
-(fatica/punti/superficie) · 4. AI pianificazione stagione. Poi calcio, poi F1.
+**TENNIS: 4/4 pilastri COMPLETATI** (v0.8.15 → v0.8.17):
+1. ✅ punti difesi anno su anno — T1
+2. ✅ ranking live nei tornei — T3
+3. ✅ scelta tornei strategica (fatica/punti/superficie) — T1+T2
+4. ✅ AI pianificazione stagione — T1
 
-**Iterazione T1 (in corso)**: sistema "Punti da difendere" completo
-- [x] engine: scadenza punti a ogni edizione per chi non entra nel tabellone (simulateTournament)
-- [x] engine: `isMandatoryEntry` (top30 → Slam/Masters, top8 → Finals) + `totalPointsToDefend`
-- [ ] engine: scadenza punti tabellone se eliminato in qualificazione (liveMatch)
-- [ ] UI: Scegli tornei — "Difendi N pt" per torneo + badge Obbligatorio
-- [ ] UI: Ranking — riga riassuntiva punti in scadenza
-- [ ] gate + README v0.8.15 + AGENTS.md + commit
+**Prossimo focus: CALCIO** (poi F1), sempre una feature completa per iterazione.
 
 ## Strategia branch
 

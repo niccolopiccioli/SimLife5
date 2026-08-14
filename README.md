@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.17-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.18-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,19 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.17)
+## 🧠 Cosa c'è dentro (v0.8.18)
+
+<details><summary><b>⚽ Calcio — AI mercato intelligente (v0.8.18)</b></summary>
+
+- **Finestre di mercato rispettate dall'AI**: i club comprano solo a gennaio e luglio/agosto —
+  fuori finestra il mercato mondiale si ferma
+- **Caccia al potenziale**: i club ambiziosi strappano i gioielli (≤21 anni, POT alto) dai club
+  minori pagando un premio, con news dedicate per gli affari importanti
+- **Svecchiamento rose AI**: gli over-34 (o over-33 sotto 68 OVR) vengono svincolati
+  e finiscono nel mercato svincolati
+- **Mercato reale**: i trasferimenti AI ora avvengono davvero (fix dei filtri venditore
+  che rendevano il mercato statico), visibili nella lista Mercato e nelle Notizie
+</details>
 
 <details><summary><b>🎾 Tennis — Ranking live (v0.8.17)</b></summary>
 

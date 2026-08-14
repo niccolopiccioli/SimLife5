@@ -191,6 +191,7 @@ function trimOrFillClub(save: Save, club: FootClub, rng: Rng): void {
 /** Club-to-club AI moves driven by role need + budget. Never silently sells user players. */
 export function tickAiClubTransfers(save: Save, rng: Rng): void {
   if (!save.football) return;
+  if (!transferWindowOpen(save)) return;
   const freq = save.settings.cfg.transferFrequency;
   if (!rng.bool(0.55 * freq)) return;
 
@@ -199,12 +200,13 @@ export function tickAiClubTransfers(save: Save, rng: Rng): void {
   let deals = 0;
   for (const buyer of sample) {
     if (deals >= 4) break;
+    pruneAgingSquad(save, buyer);
     if (buyer.budget < 2_000_000) continue;
     const counts: Record<string, number> = { GK: 0, DF: 0, MF: 0, FW: 0 };
     for (const p of buyer.players) counts[groupOf(p.position)]++;
     const need = (['FW', 'DF', 'MF', 'GK'] as const).find(g => counts[g] < (g === 'GK' ? 2 : g === 'FW' ? 3 : 5));
     if (!need) continue;
-    const sellers = sample.filter(c => c.id !== buyer.id && c.players.length > 16);
+    const sellers = save.football.clubs.filter(c => c.id !== buyer.id && c.players.length > 13);
     let picked: { seller: FootClub; player: FootPlayer } | null = null;
     for (const seller of sellers) {
       const cand = seller.players
@@ -226,10 +228,66 @@ export function tickAiClubTransfers(save: Save, rng: Rng): void {
       from: picked.seller.name, to: buyer.name,
       playerId: picked.player.id, fee, loan: false,
     });
+    if (fee >= 12_000_000) {
+      emitNews(save, `Mercato: ${picked.player.lastName} al ${buyer.name}`, `${picked.seller.name} cede ${picked.player.firstName} ${picked.player.lastName} per ${(fee / 1_000_000).toFixed(1)} mln €.`, 'sport');
+    }
     deals++;
   }
 
+  // Seconda passata: i club ambiziosi investono sul potenziale (giovani ≤21 con POT alto).
+  let talentDeals = 0;
+  const hunters = rng.shuffle(
+    save.football.clubs.filter(c => c.id !== save.clubId && c.reputation >= 62 && c.budget >= 8_000_000),
+  ).slice(0, 6);
+  for (const buyer of hunters) {
+    if (talentDeals >= 3) break;
+    let picked: { seller: FootClub; player: FootPlayer } | null = null;
+    for (const seller of rng.shuffle(save.football.clubs.filter(c => c.id !== buyer.id && c.reputation < buyer.reputation && c.players.length > 13))) {
+      const cand = seller.players
+        .filter(p => ageFromBirth(p.birthDate, save.world.date) <= 21 && p.potential >= 82 && p.overall >= 55 && p.value * 2.4 < buyer.budget)
+        .sort((a, b) => b.potential - a.potential)[0];
+      if (cand) { picked = { seller, player: cand }; break; }
+    }
+    if (!picked) continue;
+    const fee = Math.round(picked.player.value * rng.float(1.6, 2.4));
+    if (fee > buyer.budget) continue;
+    picked.seller.players = picked.seller.players.filter(p => p.id !== picked.player.id);
+    buyer.players.push(picked.player);
+    buyer.budget -= fee;
+    picked.seller.budget += fee;
+    buyer.squadValue += picked.player.value;
+    picked.seller.squadValue = Math.max(0, picked.seller.squadValue - picked.player.value);
+    save.football.transfers.unshift({
+      id: uid('t'), date: save.world.date,
+      from: picked.seller.name, to: buyer.name,
+      playerId: picked.player.id, fee, loan: false,
+    });
+    emitNews(save, `${buyer.name} strappa il gioiello ${picked.player.lastName}`, `${picked.seller.name} saluta il talento ${picked.player.firstName} ${picked.player.lastName} (${ageFromBirth(picked.player.birthDate, save.world.date)} anni): affare da ${(fee / 1_000_000).toFixed(1)} mln €.`, 'sport');
+    talentDeals++;
+  }
+
   bidOnUserListings(save, rng);
+}
+
+/** Finestre di mercato: gennaio (inverno) e luglio/agosto (estate). */
+export function transferWindowOpen(save: Save): boolean {
+  const month = Number((save.world.date ?? '').slice(5, 7));
+  return month === 1 || month === 7 || month === 8;
+}
+
+/** Le rose AI ringiovaniscono: gli over-34 (o over-33 sotto 68 OVR) vengono svincolati. */
+export function pruneAgingSquad(save: Save, club: FootClub): number {
+  if (!save.football) return 0;
+  let released = 0;
+  for (const p of [...club.players]) {
+    const age = ageFromBirth(p.birthDate, save.world.date);
+    if (age >= 34 || (age >= 33 && p.overall < 68)) {
+      club.players = club.players.filter(x => x.id !== p.id);
+      save.football.freeAgents.push(p);
+      released++;
+    }
+  }
+  return released;
 }
 
 function bidOnUserListings(save: Save, rng: Rng): void {
