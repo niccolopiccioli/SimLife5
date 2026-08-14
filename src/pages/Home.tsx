@@ -1,9 +1,9 @@
 import { useGameStore } from '@/store/useGameStore';
 import { Link, useNavigate } from 'react-router-dom';
 import Button from '@/components/ui/Button';
-import type { CSSProperties } from 'react';
 import { Badge, SportBadge } from '@/components/ui/Avatar';
 import { dateLabel } from '@/lib/util/date';
+import { VERSION } from '@/config/constants';
 
 const SPORTS = [
   {
@@ -45,51 +45,74 @@ export default function Home() {
   const loadActive = useGameStore(s => s.loadActive);
   const lastSave = saves[0];
   const recent = saves.slice(0, 4);
+  const activeSports = new Set(saves.map(s => s.sport));
 
   return (
     <div className="min-h-full grid-pattern">
-      <div className="max-w-5xl mx-auto px-5 py-8 md:py-16 space-y-14">
+      <div className="max-w-5xl mx-auto px-5 py-10 md:py-16 space-y-12">
         <header className="text-center">
-          <div className="kicker mb-2">Sports Career Simulator · v0.8.14</div>
+          <div className="kicker mb-3">Sports Career Simulator · v{VERSION}</div>
           <h1 className="display page-title text-5xl md:text-[64px] font-black leading-[0.95] uppercase">
             Gestisci. Competi.<br />Vinci. <span className="text-gradient">Punto.</span>
           </h1>
-          <p className="text-sm text-ink-muted mt-4 max-w-lg mx-auto">
+          <p className="text-sm text-ink-muted mt-5 max-w-lg mx-auto">
             Simulatore gestionale di carriera per Calcio, Formula 1 e Tennis — sei modalità, mercato,
             motori di simulazione completi e salvataggi locali.
           </p>
           {lastSave && (
-            <div className="flex justify-center gap-2 mt-6 flex-wrap">
+            <div className="flex justify-center gap-2.5 mt-7 flex-wrap">
               <Button
-                variant="ghost"
+                sport={lastSave.sport as 'football' | 'f1' | 'tennis'}
+                variant="primary"
                 onClick={() => { loadActive(lastSave.id); navigate(`/career/${lastSave.id}`); }}
               >
-                ▶ Continua: {lastSave.controlledEntityName || lastSave.name} · Stagione {lastSave.season}
+                ▶ Continua: {lastSave.controlledEntityName || lastSave.name} · S{lastSave.season}
               </Button>
-              <Button variant="subtle" onClick={() => navigate('/saves')}>Tutte le carriere</Button>
+              <Button variant="ghost" onClick={() => navigate('/saves')}>Tutte le carriere</Button>
+            </div>
+          )}
+          {saves.length > 0 && (
+            <div className="flex justify-center gap-2 mt-6 flex-wrap">
+              <Badge tone="soft">{saves.length} carriera{saves.length === 1 ? '' : 'e'}</Badge>
+              {(['football', 'f1', 'tennis'] as const).filter(sp => activeSports.has(sp)).map(sp => (
+                <SportBadge key={sp} sport={sp} />
+              ))}
             </div>
           )}
         </header>
 
         {recent.length > 0 && (
           <section>
-            <h2 className="display text-lg font-extrabold tracking-wide uppercase mb-3 text-center">Ultime carriere</h2>
+            <div className="flex items-end justify-between mb-4">
+              <div>
+                <div className="kicker mb-1">Riprendi da dove eri</div>
+                <h2 className="display text-2xl font-black uppercase tracking-wide">Ultime carriere</h2>
+              </div>
+              <Link to="/saves" className="text-xs font-semibold text-ink-muted hover:text-ink transition-colors">
+                Vedi tutte →
+              </Link>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {recent.map(s => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => { loadActive(s.id); navigate(`/career/${s.id}`); }}
-                  className="text-left card-soft p-4 hover:border-accent/40 transition-colors border border-line"
+                  className="text-left card-soft p-4 hover:border-accent/40 transition-all duration-150 border border-line-soft hover:-translate-y-0.5 group"
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="font-semibold truncate">{s.name}</span>
+                  <div className="flex items-center justify-between gap-2 mb-2">
                     <SportBadge sport={s.sport as 'football' | 'f1' | 'tennis'} />
+                    <Badge tone="soft">S{s.season}</Badge>
                   </div>
-                  <div className="text-xs text-ink-muted">
-                    {s.controlledName} · {s.controlledEntityName} · S{s.season}
+                  <div className="font-semibold truncate group-hover:text-accent transition-colors">{s.name}</div>
+                  <div className="text-xs text-ink-muted mt-0.5">
+                    {s.controlledName} · {s.controlledEntityName}
                   </div>
-                  <div className="text-[10px] text-ink-dim mt-1">{s.dateLabel} · aggiornato {dateLabel(s.updatedAt.slice(0, 10))}</div>
+                  <div className="text-[10px] text-ink-dim mt-2 flex items-center gap-1.5">
+                    <span className="tabular-nums">{s.dateLabel}</span>
+                    <span>·</span>
+                    <span>aggiornato {dateLabel(s.updatedAt.slice(0, 10))}</span>
+                  </div>
                 </button>
               ))}
             </div>
@@ -97,73 +120,60 @@ export default function Home() {
         )}
 
         <section>
-          <h2 className="display text-xl font-extrabold tracking-wide uppercase mb-1 text-center">Scegli uno sport</h2>
-          <p className="text-xs text-ink-dim text-center mb-5">Ogni disciplina include due modalità di carriera</p>
+          <div className="mb-4">
+            <div className="kicker mb-1">Nuova carriera</div>
+            <h2 className="display text-2xl font-black uppercase tracking-wide">Scegli uno sport</h2>
+            <p className="text-xs text-ink-dim mt-1">Ogni disciplina include due modalità di carriera</p>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {SPORTS.map((s, i) => (
               <Link
                 key={s.sport}
                 to={`/new?sport=${s.sport}`}
-                className="group relative overflow-hidden rounded-2xl border border-line bg-bg-card text-left transition-all duration-500 animate-rise hover:-translate-y-1.5 hover:shadow-[0_24px_60px_-24px_var(--card-glow)] hover:border-transparent"
-                style={{ '--card-glow': s.color, animationDelay: `${i * 110}ms` } as CSSProperties}
+                className="group relative overflow-hidden rounded-2xl border border-line bg-bg-card text-left transition-all duration-200 hover:-translate-y-1 hover:border-transparent"
+                style={{ boxShadow: '0 1px 0 0 rgba(255,255,255,0.04) inset, 0 12px 32px -18px rgba(0,0,0,0.8)' }}
               >
                 <div
-                  className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                  style={{ background: `radial-gradient(360px 190px at 50% -15%, ${s.color}26, transparent 70%)` }}
+                  className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"
+                  style={{ border: `1px solid ${s.color}66`, borderRadius: '1rem' }}
                 />
                 <div
-                  className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                  style={{ border: `1px solid ${s.color}55`, borderRadius: '1rem' }}
-                />
-
-                <div className="relative h-36 flex items-center justify-center overflow-hidden border-b border-line-soft">
-                  <div
-                    className="absolute inset-0"
-                    style={{ background: `linear-gradient(165deg, ${s.color}16, transparent 62%)` }}
+                  className="relative h-32 flex items-center justify-center overflow-hidden border-b border-line-soft"
+                  style={{ background: `linear-gradient(165deg, ${s.color}14, transparent 62%)` }}
+                >
+                  <img
+                    src={s.icon}
+                    alt={s.label}
+                    className="relative z-10 w-12 h-12 brightness-0 invert transition-transform duration-200 group-hover:scale-105"
                   />
-                  <div
-                    className="absolute -top-14 left-1/2 -translate-x-1/2 h-44 w-44 rounded-full blur-3xl opacity-20 group-hover:opacity-45 transition-opacity duration-500"
-                    style={{ background: s.color }}
-                  />
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <span
-                      className="absolute h-16 w-16 rounded-full animate-pulse-ring"
-                      style={{ boxShadow: `0 0 0 2px ${s.color}55` }}
-                    />
-                    <img
-                      src={s.icon}
-                      alt={s.label}
-                      className="relative z-10 w-14 h-14 brightness-0 invert drop-shadow-[0_12px_24px_rgba(0,0,0,0.5)] transition-transform duration-500 group-hover:scale-110 animate-float"
-                    />
-                  </div>
                   <span
-                    className="absolute top-3 right-3 z-10 text-[10px] font-bold uppercase tracking-[0.14em] rounded-full px-2 py-0.5 backdrop-blur-sm"
-                    style={{ color: s.color, backgroundColor: `${s.color}12`, border: `1px solid ${s.color}33` }}
+                    className="absolute top-3 right-3 z-10 text-[10px] font-bold uppercase tracking-[0.14em] rounded-full px-2 py-0.5"
+                    style={{ color: s.color, backgroundColor: `${s.color}0f`, border: `1px solid ${s.color}33` }}
                   >
                     {i + 1}. Sport
                   </span>
                 </div>
 
                 <div className="relative p-5">
-                  <h3 className="display text-lg font-semibold tracking-tight">{s.label}</h3>
+                  <h3 className="display text-xl font-bold tracking-tight">{s.label}</h3>
                   <p className="text-xs text-ink-muted mt-0.5">Due modalità di carriera</p>
                   <div className="mt-3.5 flex flex-wrap gap-1.5">
                     {s.modes.map(m => (
                       <span
                         key={m}
-                        className="text-[11px] font-medium rounded-full px-2.5 py-1"
-                        style={{ color: s.color, backgroundColor: `${s.color}12`, border: `1px solid ${s.color}2e` }}
+                        className="text-[11px] font-bold uppercase tracking-[0.05em] rounded-full px-2.5 py-1"
+                        style={{ color: s.color, backgroundColor: `${s.color}0f`, border: `1px solid ${s.color}2e` }}
                       >
                         {m}
                       </span>
                     ))}
                   </div>
                   <div className="mt-4 pt-3.5 border-t border-line-soft flex items-center justify-between">
-                    <span className="text-xs font-medium text-ink-dim transition-colors group-hover:text-ink">
+                    <span className="text-xs font-semibold text-ink-muted transition-colors group-hover:text-ink">
                       Inizia carriera
                     </span>
                     <span
-                      className="h-7 w-7 rounded-full grid place-items-center text-xs font-bold transition-all duration-300 group-hover:translate-x-1"
+                      className="h-7 w-7 rounded-full grid place-items-center text-xs font-bold transition-all duration-200 group-hover:translate-x-1"
                       style={{ color: s.color, backgroundColor: `${s.color}14` }}
                     >
                       →
@@ -176,19 +186,24 @@ export default function Home() {
         </section>
 
         <section>
-          <h2 className="display text-lg font-extrabold tracking-wide uppercase mb-4 text-center">Cosa puoi fare</h2>
+          <div className="mb-4">
+            <div className="kicker mb-1">Il simulatore</div>
+            <h2 className="display text-2xl font-black uppercase tracking-wide">Cosa puoi fare</h2>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {FEATURES.map(f => (
-              <div key={f.title} className="card-soft p-4 border border-line flex gap-3">
-                <span className="text-xl opacity-80">{f.icon}</span>
+              <div key={f.title} className="card-soft p-4 flex gap-3 items-start">
+                <span className="h-9 w-9 shrink-0 rounded-lg bg-bg-elevated border border-line grid place-items-center text-base">
+                  {f.icon}
+                </span>
                 <div>
                   <div className="font-semibold text-sm">{f.title}</div>
-                  <div className="text-xs text-ink-muted mt-0.5">{f.body}</div>
+                  <div className="text-xs text-ink-muted mt-0.5 leading-relaxed">{f.body}</div>
                 </div>
               </div>
             ))}
           </div>
-          <div className="flex justify-center gap-2 mt-6">
+          <div className="flex flex-wrap gap-2 mt-6">
             <Badge tone="brand">Zero backend</Badge>
             <Badge tone="soft">Salvataggi locali</Badge>
             <Badge tone="soft">3 sport · 6 modalità</Badge>

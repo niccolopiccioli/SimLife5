@@ -190,6 +190,10 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Nazionali calcio: finestre FIFA, convocazioni, caps, assenze — `engine/football/internationals.ts`
 
+## Completato in v0.8.22
+
+- Restyle HOME: sezioni con kicker, CTA col colore sport dell'ultima carriera, card carriere ristrutturate, badge dati reali, rimozione animazioni decorative — `pages/Home.tsx`
+
 ## Completato in v0.8.21
 
 - Design system v2 (FASE 1 restyle): `DESIGN_SYSTEM.md` + token palette/typography/spacing/stati

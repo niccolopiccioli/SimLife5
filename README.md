@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.21-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.22-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,18 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.21)
+## 🧠 Cosa c'è dentro (v0.8.22)
+
+<details><summary><b>🎨 Restyle · HOME (v0.8.22)</b></summary>
+
+- **Home ridisegnata** secondo il design system: sezioni con kicker + titolo display allineati
+  a sinistra, gerarchia hero → azioni → carriere → sport → feature
+- **Dati reali nell'ero**: badge con numero carriere e sport attivi; versione reale dal config
+- **CTA con identità sport**: "Continua" prende il colore dello sport dell'ultima carriera
+- **Card carriere ristrutturate**: badge sport + stagione, nome, entità, data/aggiornamento
+- **Rimosse animazioni decorative** (float/pulse-ring): hover puliti e transizioni 150-200ms
+- **Impatto UX**: meno rumore, più ordine, azione principale dominante
+</details>
 
 <details><summary><b>🎨 Design System v2 — fondamenta (v0.8.21)</b></summary>
 
