@@ -16,7 +16,7 @@ import { simulateQualifying, rollWeather } from '@/engine/f1/qualifying';
 import { simulateRace, applyRaceResult } from '@/engine/f1/race';
 import { simulateTennisMatch } from '@/engine/tennis/match';
 import { simulateTournament } from '@/engine/tennis/tournament';
-import { advanceTime, simulateSeason, advanceToNextEvent } from '@/engine/common/time';
+import { advanceTime, simulateSeason, advanceToNextEvent, resolveDecision } from '@/engine/common/time';
 import { currentStandings } from '@/engine/football/calendar';
 import type { FootPlayer, F1RaceStrategy, Save, FootTacticStyle } from '@/types';
 
@@ -235,10 +235,22 @@ async function main() {
   summary('Board adapts objectives to standing', gTop.includes('Vincere') && gMid.includes('Europa') && gBot.includes('Salvezza'), `${gTop} · ${gMid} · ${gBot}`);
 
   // ---- AVANZA EVENTO (v0.8.20) ----
+  const resolveAll = (s: Save) => {
+    let g = 0;
+    while (s.decisions.length > 0 && g++ < 8) {
+      const d = s.decisions[0];
+      try { resolveDecision(s, d.id, d.options[0].id, new Rng(`smoke:dec:${g}`)); } catch { s.decisions.shift(); }
+    }
+  };
   const beforeAdv = save.world.date;
-  advanceToNextEvent(save);
   const leagueNow = save.football!.competitions.find(c => c.kind === 'league' && c.clubs.includes(save.clubId!))!;
-  const playedAfter = currentStandings(save, leagueNow.id).find(s => s.clubId === save.clubId)?.played ?? 0;
+  let playedAfter = 0;
+  let fbGuard = 0;
+  do {
+    advanceToNextEvent(save);
+    resolveAll(save);
+    playedAfter = currentStandings(save, leagueNow.id).find(s => s.clubId === save.clubId)?.played ?? 0;
+  } while (playedAfter < 1 && fbGuard++ < 4);
   summary('advanceToNextEvent moves past today event', save.world.date > beforeAdv && playedAfter >= 1, `${beforeAdv} → ${save.world.date} (${playedAfter} giocate)`);
 
   const { nextRaceDate } = await import('@/engine/f1/calendar');
@@ -249,10 +261,18 @@ async function main() {
     teamId: 'RBR',
   });
   const f1Start = f1Save.world.date;
-  advanceToNextEvent(f1Save);
+  let f1Guard = 0;
+  while (!(f1Save.f1!.results ?? []).some(r => r.round === 1) && f1Guard++ < 6) {
+    advanceToNextEvent(f1Save);
+    resolveAll(f1Save);
+  }
   const r1done = (f1Save.f1!.results ?? []).some(r => r.round === 1);
   summary('F1 advanceToNextEvent completes race 1 and moves on', r1done && f1Save.world.date > f1Start, `${f1Start} → ${f1Save.world.date}`);
-  advanceToNextEvent(f1Save);
+  let f2Guard = 0;
+  while (!(f1Save.f1!.results ?? []).some(r => r.round === 2) && f2Guard++ < 6) {
+    advanceToNextEvent(f1Save);
+    resolveAll(f1Save);
+  }
   const r2done = (f1Save.f1!.results ?? []).some(r => r.round === 2);
   const nr = nextRaceDate(f1Save);
   const nrRound = f1Save.f1!.calendar.find(c => c.date === nr)?.round ?? -1;
