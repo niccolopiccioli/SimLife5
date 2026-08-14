@@ -226,6 +226,13 @@ async function main() {
   summary('AI transfer window closed in March', !transferWindowOpen(save), 'mercato fermo fuori finestra');
   save.world.date = today;
 
+  // ---- CALCIO: OBIETTIVI ADATTIVI (v0.8.19) ----
+  const { adaptGoalFromPosition } = await import('@/engine/common/objectives');
+  const gTop = adaptGoalFromPosition(1, 20).goal;
+  const gMid = adaptGoalFromPosition(5, 20).goal;
+  const gBot = adaptGoalFromPosition(19, 20).goal;
+  summary('Board adapts objectives to standing', gTop.includes('Vincere') && gMid.includes('Europa') && gBot.includes('Salvezza'), `${gTop} · ${gMid} · ${gBot}`);
+
   const { loanOut, loanIn, loanableTargets, getSeniorLoans, recallLoan: recallSenior, tickSeniorLoans } = await import('@/engine/football/loans');
   const userSquad = save.football!.clubs.find(c => c.id === save.clubId)!;
   const loanCand = userSquad.players.find(p => p.id !== userSquad.tactics.captainId && p.position !== 'GK') ?? userSquad.players[2];

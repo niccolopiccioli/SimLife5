@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.18-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.19-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,18 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.18)
+## 🧠 Cosa c'è dentro (v0.8.19)
+
+<details><summary><b>⚽ Calcio — Obiettivi stagionali adattivi (v0.8.19)</b></summary>
+
+- **Il board reagisce alla classifica**: a metà stagione gli obiettivi nazionali vengono
+  rivisti in base alla posizione reale (vetta → scudetto, zona alta → Champions, metà → Europa,
+  zona retrocessione → allarme salvezza)
+- **Conseguenze sulla fiducia**: promozione di obiettivo = fiducia in crescita; declassamento
+  a «Salvezza» = dirigenza allarmata e fiducia in calo
+- **News dedicata** quando il board cambia l'obiettivo: la pressione decisionale evolve
+  con la stagione, non resta fissa da inizio anno
+</details>
 
 <details><summary><b>⚽ Calcio — AI mercato intelligente (v0.8.18)</b></summary>
 

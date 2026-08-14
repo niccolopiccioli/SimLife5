@@ -4,6 +4,57 @@
 import type { Save } from '@/types';
 import { currentStandings } from '@/engine/football/calendar';
 import { championshipDriverStandings, championshipConstructorStandings } from '@/engine/f1/calendar';
+import { emitNews } from '@/engine/common/news';
+import { clamp } from '@/lib/util/math';
+
+/** Obiettivo nazionale ricalcolato in base alla posizione attuale. */
+export function adaptGoalFromPosition(pos: number, n: number): { goal: string; priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' } {
+  if (pos === 1) return { goal: 'Vincere il campionato', priority: 'CRITICAL' };
+  if (pos <= 4) return { goal: 'Top 4 e Champions League', priority: 'HIGH' };
+  if (pos <= 7) return { goal: 'Qualificazione Europa', priority: 'MEDIUM' };
+  if (pos >= n - 2) return { goal: 'Salvezza', priority: 'CRITICAL' };
+  return { goal: 'Classifica tranquilla', priority: 'LOW' };
+}
+
+/**
+ * A metà stagione il board rivede gli obiettivi nazionali in base alla
+ * classifica reale: promozione se in vetta, allarme se in zona retrocessione.
+ * Una sola volta per stagione, con news dedicata.
+ */
+export function adaptBoardObjectives(save: Save): void {
+  if (!save.football || !save.clubId) return;
+  const club = save.football.clubs.find(c => c.id === save.clubId);
+  if (!club?.boardExpectations) return;
+  const league = save.football.competitions.find(c => c.kind === 'league' && c.clubs.includes(club.id));
+  if (!league) return;
+  const standings = currentStandings(save, league.id);
+  const row = standings.find(s => s.clubId === club.id);
+  if (!row) return;
+  const n = standings.length || 20;
+  const totalRounds = Math.max(1, n - 1);
+  if (row.played < Math.floor(totalRounds * 0.6)) return;
+  const flagKey = `boardAdapted_s${save.world.season}_${club.id}`;
+  if (save.flags[flagKey]) return;
+  save.flags[flagKey] = 1;
+  const prev = club.boardExpectations.national.goal;
+  const pos = standings.findIndex(s => s.clubId === club.id) + 1;
+  const next = adaptGoalFromPosition(pos, n);
+  if (next.goal === prev) return;
+  const upgrade = next.priority !== 'CRITICAL' && prev.toLowerCase().includes('salvezza');
+  const downgrade = next.goal === 'Salvezza' && !prev.toLowerCase().includes('salvezza');
+  club.boardExpectations.national = next;
+  save.flags.boardConfidence = clamp(
+    Number(save.flags.boardConfidence ?? 65) + (upgrade ? 4 : downgrade ? -6 : 0),
+    5,
+    100,
+  );
+  emitNews(
+    save,
+    'Il board aggiorna gli obiettivi',
+    `${club.name}: obiettivo rivisto in «${next.goal}». ${upgrade ? 'La dirigenza alza l\'asticella: fiducia in crescita.' : downgrade ? 'La società è allarmata dalla classifica.' : 'Nuove ambizioni dopo la prima parte di stagione.'}`,
+    'career',
+  );
+}
 
 export interface ObjectiveProgress {
   id: string;

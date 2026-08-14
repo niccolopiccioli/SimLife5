@@ -190,6 +190,12 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Nazionali calcio: finestre FIFA, convocazioni, caps, assenze — `engine/football/internationals.ts`
 
+## Completato in v0.8.19
+
+- Obiettivi board adattivi: a metà stagione l'obiettivo nazionale si adegua alla classifica — `objectives.ts` `adaptBoardObjectives` + `adaptGoalFromPosition`, agganciato in `tickWorldWeekly`
+- Fiducia dirigenza: +4 se l'obiettivo sale, -6 se declassato a salvezza, news dedicata
+- Smoke test: adattamento obiettivi per posizione (vetta/metà/salvezza)
+
 ## Completato in v0.8.18
 
 - AI mercato: finestre rispettate (gen/lug-ago), caccia al potenziale con news, svecchiamento rose — `worldAi.ts`

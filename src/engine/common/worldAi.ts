@@ -19,6 +19,7 @@ import { logToCareerHistory } from '@/lib/career/create';
 import { refreshScoutCreditsOnSeason } from '@/engine/football/scouting';
 import { refreshJobMarket } from '@/engine/common/jobs';
 import { getListings } from '@/engine/football/transfers';
+import { adaptBoardObjectives } from '@/engine/common/objectives';
 
 /** Run full end-of-season world evolution (after sport-specific season roll). */
 export function runWorldAiSeasonEnd(save: Save, rng: Rng): void {
@@ -142,6 +143,7 @@ export function tickWorldWeekly(save: Save, rng: Rng): void {
   if (save.sport === 'f1') processRndQueues(save, rng, false);
   if (save.sport === 'football' && save.football) {
     tickAiClubTransfers(save, rng);
+    adaptBoardObjectives(save);
     if (save.clubId) {
       const club = save.football.clubs.find(c => c.id === save.clubId);
       if (club) {
