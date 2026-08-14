@@ -31,7 +31,7 @@
 
 **135 schermate complete** (1920×1080) — una per ogni sezione di gioco. Espandi una carriera per vedere tutto.
 
-> 💡 Galleria sfogliabile locale: [`screenshots/index.html`](screenshots/index.html)
+> 💡 Galleria sfogliabile: [`screenshots/index.html`](screenshots/index.html) · **online su GitHub Pages**: [niccolopiccioli.github.io/SimLife5/screenshots](https://niccolopiccioli.github.io/SimLife5/screenshots/index.html)
 
 <details open><summary><b>L’App</b> <sub>3 schermate</sub></summary>
 
