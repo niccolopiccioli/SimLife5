@@ -16,7 +16,8 @@ import { simulateQualifying, rollWeather } from '@/engine/f1/qualifying';
 import { simulateRace, applyRaceResult } from '@/engine/f1/race';
 import { simulateTennisMatch } from '@/engine/tennis/match';
 import { simulateTournament } from '@/engine/tennis/tournament';
-import { advanceTime, simulateSeason } from '@/engine/common/time';
+import { advanceTime, simulateSeason, advanceToNextEvent } from '@/engine/common/time';
+import { currentStandings } from '@/engine/football/calendar';
 import type { FootPlayer, F1RaceStrategy, Save, FootTacticStyle } from '@/types';
 
 function summary(title: string, ok: boolean, extra?: string) {
@@ -232,6 +233,30 @@ async function main() {
   const gMid = adaptGoalFromPosition(5, 20).goal;
   const gBot = adaptGoalFromPosition(19, 20).goal;
   summary('Board adapts objectives to standing', gTop.includes('Vincere') && gMid.includes('Europa') && gBot.includes('Salvezza'), `${gTop} · ${gMid} · ${gBot}`);
+
+  // ---- AVANZA EVENTO (v0.8.20) ----
+  const beforeAdv = save.world.date;
+  advanceToNextEvent(save);
+  const leagueNow = save.football!.competitions.find(c => c.kind === 'league' && c.clubs.includes(save.clubId!))!;
+  const playedAfter = currentStandings(save, leagueNow.id).find(s => s.clubId === save.clubId)?.played ?? 0;
+  summary('advanceToNextEvent moves past today event', save.world.date > beforeAdv && playedAfter >= 1, `${beforeAdv} → ${save.world.date} (${playedAfter} giocate)`);
+
+  const { nextRaceDate } = await import('@/engine/f1/calendar');
+  const { buildF1Driver: makeF1Driver } = await import('@/lib/career/identity');
+  const f1Save = await createNewSave({
+    sport: 'f1', mode: 'f1_driver', name: 'Smoke F1adv', difficulty: 'Normale',
+    driver: makeF1Driver({ packageId: 'aces', difficulty: 'Normale', firstName: 'Alex', lastName: 'Smoke', nationality: 'IT' }),
+    teamId: 'RBR',
+  });
+  const f1Start = f1Save.world.date;
+  advanceToNextEvent(f1Save);
+  const r1done = (f1Save.f1!.results ?? []).some(r => r.round === 1);
+  summary('F1 advanceToNextEvent completes race 1 and moves on', r1done && f1Save.world.date > f1Start, `${f1Start} → ${f1Save.world.date}`);
+  advanceToNextEvent(f1Save);
+  const r2done = (f1Save.f1!.results ?? []).some(r => r.round === 2);
+  const nr = nextRaceDate(f1Save);
+  const nrRound = f1Save.f1!.calendar.find(c => c.date === nr)?.round ?? -1;
+  summary('F1 nextRaceDate skips completed races', r2done && nrRound === 3, `round 2 ✓, prossima ${nr} (round ${nrRound})`);
 
   const { loanOut, loanIn, loanableTargets, getSeniorLoans, recallLoan: recallSenior, tickSeniorLoans } = await import('@/engine/football/loans');
   const userSquad = save.football!.clubs.find(c => c.id === save.clubId)!;

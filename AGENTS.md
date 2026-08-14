@@ -190,6 +190,12 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Nazionali calcio: finestre FIFA, convocazioni, caps, assenze — `engine/football/internationals.ts`
 
+## Completato in v0.8.20
+
+- Avanza evento intelligente: se sei già su un evento salta al prossimo futuro (niente più +1 giorno sprecati) — `advanceToNextEvent`
+- F1: `nextRaceDate` salta i GP già nei risultati (fix date congelate + doppie simulazioni post-weekend)
+- Smoke test: advanceToNextEvent calcio/F1 + skip gare concluse
+
 ## Completato in v0.8.19
 
 - Obiettivi board adattivi: a metà stagione l'obiettivo nazionale si adegua alla classifica — `objectives.ts` `adaptBoardObjectives` + `adaptGoalFromPosition`, agganciato in `tickWorldWeekly`

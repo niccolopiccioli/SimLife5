@@ -179,7 +179,8 @@ export function championshipConstructorStandings(save: Save): { team: F1Team; po
 export function nextRaceDate(save: Save, after?: string): string | null {
   if (!save.f1) return null;
   const from = after ?? save.world.date;
-  return save.f1.calendar.filter(c => c.date >= from).slice().sort((a, b) => (a.date < b.date ? -1 : 1))[0]?.date ?? null;
+  const doneRounds = new Set((save.f1.results ?? []).map(r => r.round));
+  return save.f1.calendar.filter(c => c.date >= from && !doneRounds.has(c.round)).slice().sort((a, b) => (a.date < b.date ? -1 : 1))[0]?.date ?? null;
 }
 
 export function isF1SeasonEnd(save: Save): boolean {

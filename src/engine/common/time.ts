@@ -142,14 +142,20 @@ export function advanceTime(save: Save, days: number, opts?: { onDecisionBlock?:
 
 export function advanceToNextEvent(save: Save): AdvanceOutcome {
   if (save.sport === 'f1') return advanceF1Event(save);
-  const next = getNextEventDate(save);
+  let next = getNextEventDate(save);
   if (!next) {
     rollSeasonEnd(save);
     return { days: 0, headlines: ['Nessun evento in programma — stagione avanzata.'] };
   }
-  const days = diffDays(save.world.date, next);
+  let days = diffDays(save.world.date, next);
   if (days <= 0) {
-    return advanceTime(save, 1);
+    // Siamo già sull'evento di oggi: salta al prossimo evento strettamente futuro.
+    next = getNextEventDate(save, addDays(save.world.date, 1));
+    if (!next) {
+      rollSeasonEnd(save);
+      return { days: 0, headlines: ['Nessun evento in programma — stagione avanzata.'] };
+    }
+    days = diffDays(save.world.date, next);
   }
   const r = advanceTime(save, days);
   r.reachedEventDate = next;
@@ -236,10 +242,10 @@ export function simulateSeason(save: Save): AdvanceOutcome {
   return outcome;
 }
 
-function getNextEventDate(save: Save): string | null {
-  if (save.sport === 'football') return nextFixtureDate(save);
-  if (save.sport === 'f1') return nextRaceDate(save);
-  if (save.sport === 'tennis') return nextTournamentDate(save);
+function getNextEventDate(save: Save, after?: string): string | null {
+  if (save.sport === 'football') return nextFixtureDate(save, after);
+  if (save.sport === 'f1') return nextRaceDate(save, after);
+  if (save.sport === 'tennis') return nextTournamentDate(save, after);
   return null;
 }
 

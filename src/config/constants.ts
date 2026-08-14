@@ -14,7 +14,7 @@ export const STORAGE_KEYS = {
   f1TrackDir: 'scs.f1.trackdir.v1',
 } as const;
 
-export const VERSION = '0.8.19';
+export const VERSION = '0.8.20';
 
 export const SPORTS = ['football', 'f1', 'tennis'] as const;
 
