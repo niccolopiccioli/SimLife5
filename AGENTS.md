@@ -190,6 +190,15 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Nazionali calcio: finestre FIFA, convocazioni, caps, assenze — `engine/football/internationals.ts`
 
+## Completato in v0.8.15
+
+- Punti difesi anno su anno (scadenza 52 settimane a ogni edizione, anche se salti il torneo) — `engine/tennis/tournament.ts` + `engine/common/time.ts`
+- Obblighi ranking top-30 (Slam/Masters) e top-8 (Finals) con UI bloccata — `isMandatoryEntry`
+- Scelta tornei strategica: badge "Difendi N pt", totale in scadenza, riepilogo nel Ranking
+- Pressione mediatica se salti tornei con punti difesi (reputazione, fiducia, news) — `applySkipPressure`
+- AI pianificazione stagione: nei conflitti settimanali sceglie l'evento con più punti difesi — `simulateTennisRange`
+- Punti qualificazione unificati sulla chiave del torneo (eliminato drift `_qr`)
+
 ## Completato in v0.8.14
 
 - Condizioni campo tennis (indoor/vento/caldo/umido/pioggia) — `engine/tennis/conditions.ts`

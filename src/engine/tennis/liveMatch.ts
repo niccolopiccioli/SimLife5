@@ -349,7 +349,7 @@ export function playNextGame(save: Save, rng: Rng): TennisLiveState | null {
       if (t && live.stage === 'qualifying') {
         const camp = recordLiveQualResult(save, t, won, rng);
         const pts = pointsForQualifying(t.category, camp.wins, camp.qualified);
-        awardRankingPoints(me, `${t.id}_qr${live.qualRound ?? camp.wins}`, pts);
+        awardRankingPoints(me, t.id, pts);
         if (won && me.id === save.controlledAthleteId) {
           save.finances.balance += prizeForQualifying(t.category, camp.qualified);
         }

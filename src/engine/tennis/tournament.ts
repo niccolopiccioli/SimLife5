@@ -195,6 +195,34 @@ export function expireDefendedPoints(player: TennisPlayer): void {
   player.pointsToDefend = {};
 }
 
+/** Eventi obbligatori per ranking: top 30 → Slam + Masters 1000, top 8 → ATP Finals. */
+export function isMandatoryEntry(player: TennisPlayer, t: TennisTournament): boolean {
+  if (t.category === 'grand_slam' || t.category === 'atp1000') return player.ranking <= 30;
+  if (t.category === 'finals' && !t.name.startsWith('Next Gen')) return player.ranking <= 8;
+  return false;
+}
+
+/** Totale punti attualmente in scadenza (da difendere nelle prossime settimane). */
+export function totalPointsToDefend(player: TennisPlayer): number {
+  return Object.values(player.pointsToDefend ?? {}).reduce((s, n) => s + n, 0);
+}
+
+/** Pressione mediatica quando il giocatore salta un torneo con punti da difendere. */
+export function applySkipPressure(save: Save, p: TennisPlayer, t: TennisTournament, lostPoints: number): void {
+  const important = t.category === 'grand_slam' || t.category === 'atp1000';
+  p.reputation = Math.max(0, p.reputation - (important ? 3 : 1));
+  p.confidence = Math.max(0, p.confidence - 5);
+  p.morale = Math.max(0, p.morale - 2);
+  const isMine = p.id === save.controlledAthleteId || p.id === save.coachCareerId;
+  const who = isMine ? 'Il tuo team' : `${p.firstName} ${p.lastName}`;
+  emitNews(
+    save,
+    isMine ? `Hai saltato il ${t.name}` : `${p.lastName} salta il ${t.name}`,
+    `${who} perde ${lostPoints} punti difesi. ${important ? 'La stampa attacca la scelta: reputazione e fiducia in calo.' : 'Una scelta che fa discutere gli addetti ai lavori.'}`,
+    'sport',
+  );
+}
+
 export function tournamentsOnDate(save: Save, date: string): TennisTournament[] {
   if (!save.tennis) return [];
   return save.tennis.calendar

@@ -147,6 +147,29 @@ async function main() {
   const tOut = simulateTournament({ sport: 'tennis', mode: 'tennis_player', name: 'x', difficulty: 'Normale', settings: { difficulty: 'Normale', cfg: { randomness: 0.25, aiSkill: 0.7, simSpeed: 120, injuryFrequency: 1, financialRealism: 0.7, youthGrowth: 1, transferFrequency: 1 } }, world: { season: 1, date: today, dayIndex: 0, year: 2026, paused: false }, finances: { balance: 0, transferBudget: 0, wageBudget: 0, ledger: [], projectedMonthlyIncome: 0, projectedMonthlyExpense: 0 }, notifications: [], news: [], decisions: [], records: [], sponsors: [], sponsorCatalog: [], careerHistory: [], flags: {}, id: 'x', createdAt: '', updatedAt: '', version: '0.1', tennis: { players: entrants, tournaments: tennis.tournaments, calendar: [], challengerPool: [] } } as any, ao, rng, entrants);
   summary('Tennis tournament produces a champion', !!tOut.winnerId, `Winner: ${tOut.winnerName}, rounds: ${tOut.rounds}`);
 
+  // ---- TENNIS: PUNTI DA DIFENDERE (v0.8.15) ----
+  const { awardRankingPoints, isMandatoryEntry, totalPointsToDefend } = await import('@/engine/tennis/tournament');
+  const defender = entrants[10];
+  defender.pointsToDefend = {};
+  defender.rankingPoints = 1000;
+  awardRankingPoints(defender, ao.id, 500);
+  summary('awardRankingPoints stores defending points', (defender.pointsToDefend[ao.id] ?? 0) === 500 && defender.rankingPoints === 1500, `${defender.rankingPoints} pt totali`);
+  awardRankingPoints(defender, ao.id, 200);
+  summary('Same tournament replay replaces defended points', defender.rankingPoints === 1200, `1000-500+200 → ${defender.rankingPoints}`);
+  defender.ranking = 25;
+  const slamMandatory = isMandatoryEntry(defender, ao);
+  defender.ranking = 45;
+  const slamFree = !isMandatoryEntry(defender, ao);
+  defender.ranking = 8;
+  const finalsEvent = tennis.tournaments.find(t => t.category === 'finals');
+  const finalsMandatory = finalsEvent ? isMandatoryEntry(defender, finalsEvent) : true;
+  summary('Mandatory entries follow ranking rules', slamMandatory && slamFree && finalsMandatory, 'top30 Slam ✓ · top45 libero ✓ · top8 Finals ✓');
+  defender.pointsToDefend = { a: 100, b: 250 };
+  summary('totalPointsToDefend sums expiring points', totalPointsToDefend(defender) === 350, '350 pt in scadenza');
+  defender.ranking = 256;
+  defender.rankingPoints = 0;
+  defender.pointsToDefend = {};
+
   // ---- CAREER CREATION: football_manager ----
   const save = await createNewSave({
     sport: 'football', mode: 'football_manager', name: 'Smoke Calcio', difficulty: 'Normale',
@@ -242,7 +265,6 @@ async function main() {
   const { enqueueUpgrade } = await import('@/engine/f1/rnd');
   const { processMonthlyEconomy } = await import('@/engine/common/economy');
   const { applyWeeklyTraining, getTrainingPlan, setTrainingPlan } = await import('@/engine/common/training');
-  const { awardRankingPoints } = await import('@/engine/tennis/tournament');
 
   ensureRivalries(save, new Rng('smoke:riv'));
   summary('Rivalries seed for football career', getRivalries(save).length > 0, `${getRivalries(save).length} rivalries`);

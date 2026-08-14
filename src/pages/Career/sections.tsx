@@ -16,7 +16,7 @@ import { getCupRuns, statusLabel } from '@/engine/football/cupTrack';
 import { formatCupScore } from '@/engine/football/cup';
 import { championshipDriverStandings, championshipConstructorStandings, nextRaceDate } from '@/engine/f1/calendar';
 import { officialGpName } from '@/engine/f1/gpNames';
-import { nextTournamentDate, currentOrNextTournament, tournamentsOnDate } from '@/engine/tennis/tournament';
+import { nextTournamentDate, currentOrNextTournament, tournamentsOnDate, isMandatoryEntry, totalPointsToDefend } from '@/engine/tennis/tournament';
 import { getTourRun, runRoundLabel } from '@/engine/tennis/draw';
 import { categoryLabel } from '@/data/demo/tennis';
 import { describeEntry, entryLabel } from '@/engine/tennis/qualifying';
@@ -1920,6 +1920,7 @@ function StaffSection({ save, updateActive }: { save: Save; updateActive?: (m: (
  *  STANDINGS
  *  ========================================================================= */
 function StandingsSection({ save }: { save: Save }) {
+  const me = useControlledTennisPlayer(save);
   if (save.sport === 'football') {
     const league = save.football!.competitions.find(c => c.kind === 'league' && c.clubs.includes(save.clubId!)) ?? save.football!.competitions.find(c => c.kind === 'league')!;
     const standings = currentStandings(save, league.id);
@@ -1975,6 +1976,13 @@ function StandingsSection({ save }: { save: Save }) {
   // tennis
   return (
     <Card title="Ranking ATP" subtitle="Aggiornato dopo ogni torneo">
+      {me && (
+        <div className="flex flex-wrap gap-2 mb-2 text-xs text-ink-muted">
+          <span>{me.firstName} {me.lastName} · #{me.ranking} · {me.rankingPoints} pt</span>
+          <span>· difendi <span className="text-amber-300 font-semibold">{totalPointsToDefend(me)} pt</span></span>
+          <span>· race {me.racePoints} pt</span>
+        </div>
+      )}
       <ol className="space-y-1 text-sm">
         {save.tennis!.players.slice(0, 50).map((p, i) => (
           <li key={p.id} className={`flex items-center gap-2 px-2 py-1.5 rounded ${p.id === save.controlledAthleteId || p.id === save.coachCareerId ? 'bg-accent/10' : ''}`}>
@@ -2714,10 +2722,18 @@ function parseStrategy(save: Save, driverId: string): F1RaceStrategy {
  *  SCHEDULE / CALENDAR FOR TENNIS (user picks tournaments)
  *  ========================================================================= */
 function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
+  const me = useControlledTennisPlayer(save);
   if (save.sport !== 'tennis') return null;
   const upcoming = save.tennis!.calendar.filter(c => c.date >= save.world.date);
+  const defendingTotal = me ? totalPointsToDefend(me) : 0;
   return (
     <Card title="Scegli i tornei" subtitle="Iscrizione, taglio tabellone e qualificazioni. Un torneo a settimana.">
+      {me && defendingTotal > 0 && (
+        <p className="text-xs text-ink-muted mb-2">
+          Hai <span className="text-amber-300 font-semibold">{defendingTotal} pt da difendere</span> nelle prossime settimane:
+          saltare un torneo significa perderli alla data dell'edizione.
+        </p>
+      )}
       <ul className="space-y-1 text-sm">
         {upcoming.map(c => {
           const t = save.tennis!.tournaments.find(x => x.id === c.tournamentId);
@@ -2726,6 +2742,8 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
           const entry = describeEntry(save, t);
           const surface = t.surface === 'clay' ? 'Terra' : t.surface === 'grass' ? 'Erba' : t.indoor ? 'Indoor' : 'Hard';
           const blocked = entry.status === 'ineligible';
+          const defending = me?.pointsToDefend?.[t.id] ?? 0;
+          const mandatory = me ? isMandatoryEntry(me, t) : false;
           return (
             <li key={c.tournamentId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5">
               <div className="min-w-0">
@@ -2736,6 +2754,8 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
                 {' '}<Badge tone={entry.status === 'main' ? 'ok' : entry.status === 'qualifying' ? 'brand' : 'soft'}>
                   {entryLabel(entry.status, entry.wildcard)}
                 </Badge>
+                {defending > 0 && <Badge tone="warn">Difendi {defending} pt</Badge>}
+                {mandatory && <Badge tone="gold">Obbligatorio</Badge>}
                 <span className="text-[10px] text-ink-dim ml-1">
                   {surface} · MD #{entry.directCutoff}
                   {t.indoor ? ' · Indoor' : (getStoredConditions(save, t.id)?.label ? ` · ${getStoredConditions(save, t.id)!.label}` : '')}
@@ -2743,7 +2763,7 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
               </div>
               <Button
                 variant={willPlay ? 'primary' : 'subtle'}
-                disabled={blocked}
+                disabled={blocked || mandatory}
                 onClick={() => updateActive((s: Save) => {
                   const next = !s.flags['play_' + t.id];
                   const flags = { ...(s.flags ?? {}), ['play_' + t.id]: next };
@@ -2755,7 +2775,7 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
                   s.flags = flags;
                 })}
               >
-                {blocked ? 'Fuori' : willPlay ? 'Iscritto' : 'Iscriviti'}
+                {blocked ? 'Fuori' : mandatory ? 'Obbligatorio' : willPlay ? 'Iscritto' : 'Iscriviti'}
               </Button>
             </li>
           );

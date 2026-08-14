@@ -1,15 +1,12 @@
 # Log del Loop — sequential/safe
 
-## ⏸️ PAUSATO dall'utente (2026-08-14, metà ciclo 1)
+## Ciclo T1 — Punti da difendere (tennis) · in corso
+- ✅ engine: isMandatoryEntry (top30→Slam/Masters, top8→Finals) + totalPointsToDefend
+- ✅ UI: Scegli tornei (badge Difendi pt / Obbligatorio / summary) + Ranking riepilogo
+- ✅ liveMatch: Q points unificati sulla chiave t.id (no drift _qr)
+- 🔄 da fare: scadenza punti partecipanti-aware in simulateTennisRange + pressione mediatica skip + AI eventOf (punti difesi)
+- ⏳ gate + README v0.8.15 + commit
 
-## Ciclo 1 — Organizzazione e restyle codice (in corso, interrotto in punto sicuro)
-- 2026-08-14 · analisi: priorità utente → riorganizzare il codice ("è un casino il tutto")
-- ✅ `NewCareer.tsx`: rimossi 1.250 righe di vecchi form wizard morti (3645 → 2395), puliti import orfani, typecheck verde — COMMITTATO
-- ⏳ `sections.tsx` (4.494 righe monolitico): split in `src/pages/Career/sections/` per dominio
-  (index+helpers, dashboard, squad, market, competitions, economy, career, f1, tennis, live, misc)
-  - Fatto: analisi simboli→modulo e usi cross-block (`/tmp/opencode/analyze_split.py`, report in `/tmp/opencode/split_report.json`)
-  - Da fare: generare i 12 file, barrel `sections.tsx`, typecheck iterativo, smoke+build, commit
-
-## Checklist cicli futuri
-- [ ] Split sections.tsx (riprendere da sopra)
-- [ ] Allenamento individuale FM (feature ad alto valore individuata nel ciclo 1)
+## ⏸️ PAUSATO dall'utente (2026-08-14, metà ciclo 1 refactor)
+- NewCareer.tsx: -1.250 righe form morti, committato (ed943e8)
+- split sections.tsx annullato per regola critica (gameplay first)

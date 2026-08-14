@@ -1,6 +1,6 @@
 # Loop Sequenziale — SimLife5
 
-**Creato**: 2026-08-14 · **Pattern**: `sequential` · **Mode**: `safe`
+**Creato**: 2026-08-14 · **Pattern**: `sequential` · **Mode**: `safe` · **Riavvio**: 2026-08-14
 
 ## Obiettivo del loop
 
@@ -11,8 +11,50 @@ Ad ogni ciclo, in autonomia:
 3. Implementarlo **completamente** (engine + tipi + UI + integrazione), senza placeholder.
 4. Mantenere i gate verdi e aggiornare la documentazione.
 
-Priorità: profondità di simulazione → realismo → interazioni tra sistemi → qualità UX.
+Priorità: profondità di simulazione → decision making → integrazione tra sistemi.
 Vietato: feature decorative, ridondanti, o duplicati di funzionalità esistenti.
+
+## Backlog (dal committente)
+
+- **TENNIS (priorità alta)**: punti difesi anno su anno, ranking live nei tornei, obblighi ranking
+  (top player → Masters/Slam), bye nei Masters, AI che pianifica la stagione, picchi forma per Slam,
+  pressione mediatica top player, entry list/qualificazioni realistiche, seed automatici
+- **CALCIO**: AI mercato (budget/ruolo), promesse giocatori, gerarchie spogliatoio, obiettivi adattivi,
+  scouting con incertezza reale, eventi random (crisi, streak)
+- **F1**: undercut/overcut, affidabilità vs performance, safety car credibile, meteo variabile,
+  qualifica con errori pilota, mercato piloti con contratti/clausole
+- **SISTEMI GLOBALI**: collegamenti forma/fatica/morale/risultati, eventi narrativi, reputazione globale,
+  sponsor con richieste, decisioni con conseguenze a lungo termine, milestone carriera, legacy
+- **UX/CORE**: riduzione click, feedback visivo decisioni, tooltip dinamici, schermate informative
+- **TECNICO**: refactor duplicati, separazione engine/UI, performance sim, ottimizzazione save, test motori
+
+Regola: sempre il miglior rapporto impatto/complessità, feature per feature, completa e funzionante.
+
+## ⚠️ Regola critica di selezione (dal committente)
+
+**NON** scegliere task puramente tecnici o refactor se esistono ancora miglioramenti di
+gameplay ad alto impatto (soprattutto tennis). Task tecnici SOLO se:
+- bloccano una feature di gameplay, oppure
+- migliorano direttamente la performance della simulazione, oppure
+- riducono complessità che impedisce nuove feature.
+
+Altrimenti priorità assoluta a: 1) sistemi di simulazione · 2) AI decisionale · 3) integrazione tra sistemi.
+
+> Lo split di sections.tsx è stato annullato (refactor puro): ripreso solo se diventa bloccante.
+
+## Lavoro in corso
+
+**Focus attuale (dal committente)**: TENNIS finché non ha i 4 pilastri:
+1. punti difesi anno su anno · 2. ranking live nei tornei · 3. scelta tornei strategica
+(fatica/punti/superficie) · 4. AI pianificazione stagione. Poi calcio, poi F1.
+
+**Iterazione T1 (in corso)**: sistema "Punti da difendere" completo
+- [x] engine: scadenza punti a ogni edizione per chi non entra nel tabellone (simulateTournament)
+- [x] engine: `isMandatoryEntry` (top30 → Slam/Masters, top8 → Finals) + `totalPointsToDefend`
+- [ ] engine: scadenza punti tabellone se eliminato in qualificazione (liveMatch)
+- [ ] UI: Scegli tornei — "Difendi N pt" per torneo + badge Obbligatorio
+- [ ] UI: Ranking — riga riassuntiva punti in scadenza
+- [ ] gate + README v0.8.15 + AGENTS.md + commit
 
 ## Strategia branch
 

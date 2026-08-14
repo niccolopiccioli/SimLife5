@@ -1,4 +1,4 @@
-import type { Save, F1RaceStrategy, F1Driver } from '@/types';
+import type { Save, F1RaceStrategy, F1Driver, TennisPlayer } from '@/types';
 import { Rng } from '@/lib/util/rng';
 import { addDays, diffDays } from '@/lib/util/date';
 import { stepFootballDays, endFootballSeason, nextFixtureDate, isSeasonEndNear, ensureNationalCups } from '@/engine/football/calendar';
@@ -6,8 +6,8 @@ import { stepF1Days, endF1Season, nextRaceDate, isF1SeasonEnd } from '@/engine/f
 import {
   getRaceWeekend, completeRaceWeekend, buildWeekendRecap, clearRaceWeekend, findNextRace,
 } from '@/engine/f1/raceWeekend';
-import { simulateTournament, endTennisSeason, nextTournamentDate, isTennisSeasonEnd, tournamentsOnDate, pickUserTournament } from '@/engine/tennis/tournament';
-import { ensureAtpCalendar } from '@/data/demo/tennis';
+import { simulateTournament, endTennisSeason, nextTournamentDate, isTennisSeasonEnd, tournamentsOnDate, pickUserTournament, applySkipPressure } from '@/engine/tennis/tournament';
+import { ensureAtpCalendar, categoryRank } from '@/data/demo/tennis';
 import {
   assembleEntryLists, ensureTourDepth, runQualifying, setUserQualCampaign, userWantsToPlay,
 } from '@/engine/tennis/qualifying';
@@ -264,35 +264,105 @@ function simulateTennisRange(save: Save, days: number): unknown[] {
     const weekEvents = tournamentsOnDate(save, currentDate);
     if (weekEvents.length) {
       const userEvent = pickUserTournament(save, weekEvents);
-      const used = new Set<string>();
-      if (save.controlledAthleteId) used.add(save.controlledAthleteId);
+
+      // 1. Liste d'ingresso grezze per ogni evento della settimana.
+      const rawLists = new Map<string, { direct: TennisPlayer[]; qualifying: TennisPlayer[] }>();
       for (const tournament of weekEvents) {
         const rngT = new Rng(`${save.id}:${currentDate}:${tournament.id}`);
         ensureTourDepth(save, rngT);
         const includeUser = userEvent?.id === tournament.id && userWantsToPlay(save, tournament);
-        const lists = assembleEntryLists(save, tournament, includeUser);
-        for (const p of lists.direct) used.add(p.id);
-        for (const p of lists.qualifying) used.add(p.id);
-        let main = lists.direct.slice();
-        if (lists.qualifying.length >= 2) {
-          const q = runQualifying(save, tournament, rngT, lists.qualifying);
+        rawLists.set(tournament.id, assembleEntryLists(save, tournament, includeUser));
+      }
+
+      // 2. Conflitti: un giocatore può entrare in un solo evento a settimana.
+      // L'AI difende i punti: sceglie l'evento dove ha più punti in scadenza,
+      // poi la categoria superiore. Il giocatore controllato resta sul suo torneo.
+      const eventOf = new Map<string, string>();
+      const controlledId = save.controlledAthleteId ?? save.coachCareerId ?? '';
+      for (const p of save.tennis!.players) {
+        const options = weekEvents
+          .map(t => t.id)
+          .filter(id => {
+            const l = rawLists.get(id)!;
+            return l.direct.includes(p) || l.qualifying.includes(p);
+          });
+        if (options.length <= 1) continue;
+        if (p.id === controlledId) {
+          if (userEvent && options.includes(userEvent.id)) eventOf.set(p.id, userEvent.id);
+          else eventOf.set(p.id, '');
+          continue;
+        }
+        options.sort((a, b) => {
+          const da = p.pointsToDefend[a] ?? 0;
+          const db = p.pointsToDefend[b] ?? 0;
+          if (da !== db) return db - da;
+          const ta = save.tennis!.tournaments.find(t => t.id === a)!;
+          const tb = save.tennis!.tournaments.find(t => t.id === b)!;
+          return categoryRank(tb.category) - categoryRank(ta.category);
+        });
+        eventOf.set(p.id, options[0]);
+      }
+
+      const used = new Set<string>();
+      for (const tournament of weekEvents) {
+        const rngT = new Rng(`${save.id}:${currentDate}:${tournament.id}`);
+        const lists = rawLists.get(tournament.id)!;
+        const mine = tournament.id === userEvent?.id;
+        const direct = lists.direct.filter(p => {
+          const assigned = eventOf.get(p.id);
+          if (assigned === undefined) return true;
+          return assigned === tournament.id;
+        });
+        const qualifying = lists.qualifying.filter(p => {
+          const assigned = eventOf.get(p.id);
+          if (assigned === undefined) return true;
+          return assigned === tournament.id;
+        });
+        for (const p of direct) used.add(p.id);
+        for (const p of qualifying) used.add(p.id);
+        let main = direct.slice();
+        if (qualifying.length >= 2) {
+          const q = runQualifying(save, tournament, rngT, qualifying);
           main = [...main, ...q.winners];
         }
         const leftovers = save.tennis!.players
-          .filter(p => !used.has(p.id) && p.injured.length === 0 && !p.retired)
+          .filter(p => !used.has(p.id) && p.injured.length === 0 && !p.retired && (eventOf.get(p.id) ?? tournament.id) === tournament.id)
           .sort((a, b) => a.ranking - b.ranking);
         while (main.length < tournament.drawSize && leftovers.length) {
           const next = leftovers.shift()!;
           used.add(next.id);
           main.push(next);
         }
+
+        // 3. Scadenza punti difesi: chi non partecipa a questa edizione perde i punti
+        // guadagnati un anno fa (regola 52 settimane). I partecipanti aggiornano
+        // i propri valori durante l'assegnazione dei punti.
+        const participants = new Set<string>([...direct, ...qualifying, ...main].map(p => p.id));
+        for (const p of save.tennis!.players) {
+          if (participants.has(p.id)) continue;
+          let dropped = 0;
+          for (const key of Object.keys(p.pointsToDefend)) {
+            if (key === tournament.id || key.startsWith(`${tournament.id}_qr`)) {
+              dropped += p.pointsToDefend[key] ?? 0;
+              delete p.pointsToDefend[key];
+            }
+          }
+          if (dropped > 0) {
+            p.rankingPoints = Math.max(0, p.rankingPoints - dropped);
+            const isMine = p.id === save.controlledAthleteId || p.id === save.coachCareerId;
+            if (isMine && p.injured.length === 0 && !p.retired) {
+              applySkipPressure(save, p, tournament, dropped);
+            }
+          }
+        }
+
         const result = simulateTournament(save, tournament, rngT, main);
         out.push(result);
         for (const m of result.matches) {
           if (m.player1Id) used.add(m.player1Id);
           if (m.player2Id) used.add(m.player2Id);
         }
-        if (includeUser) setUserQualCampaign(save, null);
+        if (mine) setUserQualCampaign(save, null);
       }
     }
     for (const p of save.tennis!.players) p.fatigue = Math.max(0, p.fatigue - 5);

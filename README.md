@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.14-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.15-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,22 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.14)
+## 🧠 Cosa c'è dentro (v0.8.15)
+
+<details><summary><b>🎾 Tennis — Punti da difendere (v0.8.15)</b></summary>
+
+- **Punti difesi anno su anno**: ogni torneo ha punti "in scadenza" — alla data della nuova
+  edizione, chi non partecipa li perde (regola 52 settimane), chi li difende li aggiorna col nuovo risultato
+- **Obblighi ranking**: top 30 → Slam e Masters 1000 obbligatori, top 8 → ATP Finals (iscrizione bloccata in UI)
+- **Scelta tornei strategica**: "Scegli tornei" mostra i punti difesi per ogni evento, il totale in scadenza
+  e lo stato Obbligatorio; il Ranking mostra il riepilogo punti difesi/race
+- **Pressione mediatica**: saltare un torneo con punti difesi fa scendere reputazione e fiducia + news di critica
+- **AI pianificazione**: nei conflitti settimanali (eventi paralleli) l'AI sceglie l'evento
+  dove difende più punti, poi per categoria — niente più doppie iscrizioni casuali
+- **Punti qualificazione unificati**: niente più drift di chiavi `_qr`, la qualificazione scala
+  lo stesso monte punti del tabellone
+</details>
+
 
 <details><summary><b>⚽ Calcio — mondo espanso</b></summary>
 

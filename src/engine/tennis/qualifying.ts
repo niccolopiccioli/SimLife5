@@ -411,8 +411,8 @@ function applyQualMatch(
   loser.seasonStats.surfaceMatches[surface]++;
   const ptsW = pointsForQualifying(t.category, round, qualified);
   const ptsL = pointsForQualifying(t.category, Math.max(0, round - 1), false);
-  stackPoints(winner, `${t.id}_qr${round}`, ptsW);
-  if (ptsL > 0) stackPoints(loser, `${t.id}_qr${round}`, ptsL);
+  stackPoints(winner, t.id, ptsW);
+  if (ptsL > 0) stackPoints(loser, t.id, ptsL);
   const userId = save.controlledAthleteId;
   if (userId && (winner.id === userId || loser.id === userId)) {
     const mineWon = winner.id === userId;
