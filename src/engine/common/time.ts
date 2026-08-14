@@ -1,0 +1,354 @@
+import type { Save, F1RaceStrategy, F1Driver } from '@/types';
+import { Rng } from '@/lib/util/rng';
+import { addDays, diffDays } from '@/lib/util/date';
+import { stepFootballDays, endFootballSeason, nextFixtureDate, isSeasonEndNear, ensureNationalCups } from '@/engine/football/calendar';
+import { stepF1Days, endF1Season, nextRaceDate, isF1SeasonEnd } from '@/engine/f1/calendar';
+import {
+  getRaceWeekend, completeRaceWeekend, buildWeekendRecap, clearRaceWeekend, findNextRace,
+} from '@/engine/f1/raceWeekend';
+import { simulateTournament, endTennisSeason, nextTournamentDate, isTennisSeasonEnd, tournamentsOnDate, pickUserTournament } from '@/engine/tennis/tournament';
+import { ensureAtpCalendar } from '@/data/demo/tennis';
+import {
+  assembleEntryLists, ensureTourDepth, runQualifying, setUserQualCampaign, userWantsToPlay,
+} from '@/engine/tennis/qualifying';
+import { runWorldAiSeasonEnd, tickWorldWeekly } from '@/engine/common/worldAi';
+import { processMonthlyEconomy } from '@/engine/common/economy';
+import { ensureRivalries } from '@/engine/common/rivalries';
+import { resolveDecision } from '@/engine/common/contracts';
+import { checkAchievements } from '@/engine/common/achievements';
+import { updateRecordsAfterSeason } from '@/engine/common/records';
+import { grantSeasonAwards } from '@/engine/common/awards';
+import { queuePressConference } from '@/engine/common/press';
+import { tickTransferMarket } from '@/engine/football/transfers';
+import { tickTennisStaff } from '@/engine/common/tennisStaff';
+import { generateWeeklyBrief } from '@/engine/common/weeklyBrief';
+import { tickClubStaffWeekly, refreshStaffCandidates } from '@/engine/common/clubStaff';
+import { tickYouthLoans } from '@/engine/football/youth';
+import { tickSeniorLoans } from '@/engine/football/loans';
+import { computePowerRankings } from '@/engine/football/powerRankings';
+import { generateSeasonReview } from '@/engine/common/seasonReview';
+import { tickClubFacilitiesWeekly } from '@/engine/football/clubFacilities';
+import { tickPlayerCareerWeekly } from '@/engine/football/playerCareer';
+import { tickStoryArcs } from '@/engine/common/storyArc';
+import { tickAcademyWeekly, ensureAcademy } from '@/engine/f1/academy';
+import { applyWeeklyTraining } from '@/engine/common/training';
+import { tickDressingRoomWeekly } from '@/engine/football/leadership';
+import { tickFamiliarityWeekly } from '@/engine/football/familiarity';
+import { tickInternationals } from '@/engine/football/internationals';
+
+export interface AdvanceOutcome {
+  days: number;
+  matches?: unknown[];
+  races?: unknown[];
+  tournaments?: unknown[];
+  headlines: string[];
+  reachedEventDate?: string;
+  seasonEnded?: boolean;
+  f1Recap?: import('@/engine/f1/raceWeekend').F1WeekendRecap;
+}
+
+/**
+ * Advance the currently loaded save by N days. Dispatches into the sport's
+ * day-stepping engine, handles end-of-season transitions, economy, and world AI.
+ */
+export function advanceTime(save: Save, days: number, opts?: { onDecisionBlock?: () => void }): AdvanceOutcome {
+  const out: AdvanceOutcome = { days, headlines: [] };
+  if (days <= 0 && !opts) return out;
+
+  ensureRivalries(save, new Rng(`${save.id}:riv`));
+  if (save.sport === 'football') ensureNationalCups(save);
+  if (save.sport === 'tennis') ensureAtpCalendar(save);
+
+  let remainingDays = days;
+  let guard = 0;
+  let daysSinceMonth = Number(save.flags._daysSinceMonth ?? 0);
+  let daysSinceWeek = Number(save.flags._daysSinceWeek ?? 0);
+
+  while (remainingDays > 0 && guard < 2000) {
+    guard++;
+    const stepDays = Math.min(remainingDays, 7);
+    const rng = new Rng(`${save.id}:${save.world.dayIndex}`);
+
+    if (save.sport === 'football' && save.football) {
+      const r = stepFootballDays(save, stepDays, rng);
+      out.headlines = r.matches.length ? r.matches.slice(0, 3).map((m: any) => matchHeadline(save, m)) : out.headlines;
+    } else if (save.sport === 'f1' && save.f1) {
+      const { driver, strategy } = loadUserF1Strategy(save);
+      const r = stepF1Days(save, stepDays, rng, driver, strategy);
+      out.headlines = r.races.length ? r.races.slice(0, 3).map((race: any) => raceHeadline(save, race)) : out.headlines;
+    } else if (save.sport === 'tennis' && save.tennis) {
+      out.tournaments = simulateTennisRange(save, stepDays);
+      out.headlines = (out.tournaments as any[]).length
+        ? (out.tournaments as any[]).map(t => `Tennis: vincitore del torneo ${t.winnerName}`)
+        : out.headlines;
+    }
+
+    daysSinceMonth += stepDays;
+    daysSinceWeek += stepDays;
+    if (daysSinceWeek >= 7) {
+      tickWorldWeekly(save, rng);
+      if (save.sport === 'football') {
+        tickTransferMarket(save, rng);
+        tickYouthLoans(save, rng);
+        tickSeniorLoans(save, rng);
+        tickClubFacilitiesWeekly(save);
+        tickPlayerCareerWeekly(save, rng);
+        tickDressingRoomWeekly(save);
+        tickInternationals(save, rng);
+      }
+      if (save.sport === 'tennis') tickTennisStaff(save);
+      if (save.sport === 'f1') {
+        ensureAcademy(save, rng);
+        tickAcademyWeekly(save, rng);
+      }
+      tickClubStaffWeekly(save, rng);
+      applyWeeklyTraining(save, rng);
+      if (save.sport === 'football') tickFamiliarityWeekly(save);
+      tickStoryArcs(save, rng);
+      if (rng.bool(0.4)) queuePressConference(save, rng);
+      if (rng.bool(0.25) || !save.flags.staff_candidates_json) refreshStaffCandidates(save, rng);
+      generateWeeklyBrief(save);
+      if (save.sport === 'football') computePowerRankings(save, undefined, { persist: true });
+      daysSinceWeek = 0;
+    }
+    if (daysSinceMonth >= 30) {
+      processMonthlyEconomy(save);
+      daysSinceMonth = 0;
+    }
+
+    const ended = save.sport === 'football' ? isSeasonEndNear(save)
+      : save.sport === 'f1' ? isF1SeasonEnd(save)
+      : save.sport === 'tennis' ? isTennisSeasonEnd(save)
+      : false;
+    if (ended) {
+      rollSeasonEnd(save);
+      out.seasonEnded = true;
+      out.headlines.unshift(`Fine stagione ${save.world.season - 1}: inizia la stagione ${save.world.season}.`);
+    }
+
+    if (save.decisions.length > 0) {
+      opts?.onDecisionBlock?.();
+      break;
+    }
+    remainingDays -= stepDays;
+  }
+
+  save.flags._daysSinceMonth = daysSinceMonth;
+  save.flags._daysSinceWeek = daysSinceWeek;
+  checkAchievements(save);
+  return out;
+}
+
+export function advanceToNextEvent(save: Save): AdvanceOutcome {
+  if (save.sport === 'f1') return advanceF1Event(save);
+  const next = getNextEventDate(save);
+  if (!next) {
+    rollSeasonEnd(save);
+    return { days: 0, headlines: ['Nessun evento in programma — stagione avanzata.'] };
+  }
+  const days = diffDays(save.world.date, next);
+  if (days <= 0) {
+    return advanceTime(save, 1);
+  }
+  const r = advanceTime(save, days);
+  r.reachedEventDate = next;
+  return r;
+}
+
+function advanceF1Event(save: Save): AdvanceOutcome {
+  const rng = new Rng(`${save.id}:event:${save.world.date}:${save.world.dayIndex}`);
+  const open = getRaceWeekend(save);
+  const upcoming = findNextRace(save);
+
+  if (!open && upcoming && save.world.date < upcoming.date) {
+    const days = diffDays(save.world.date, upcoming.date);
+    const r = advanceTime(save, Math.max(1, days));
+    r.reachedEventDate = upcoming.date;
+    return r;
+  }
+
+  if (!open && upcoming && save.world.date >= upcoming.date) {
+    completeRaceWeekend(save, rng);
+  } else if (open && open.phase !== 'race_done') {
+    completeRaceWeekend(save, rng);
+  }
+
+  const done = getRaceWeekend(save);
+  const recap = done ? buildWeekendRecap(save, done) : null;
+  if (done) clearRaceWeekend(save);
+
+  const headlines: string[] = [];
+  if (recap) {
+    const p1 = recap.podium[0];
+    if (p1) headlines.push(`${recap.circuitName}: vince ${p1.name}.`);
+    if (recap.pole) headlines.push(`Pole: ${recap.pole.name} (${recap.pole.time.toFixed(3)}s).`);
+    if (recap.my) headlines.push(recap.my.status === 'dnf' ? `Tu: ritiro.` : `Tu: P${recap.my.pos} · ${recap.my.points} pt.`);
+  }
+
+  if (recap && save.world.date <= recap.date) {
+    const after = addDays(recap.date, 1);
+    const skip = diffDays(save.world.date, after);
+    if (skip > 0) advanceTime(save, skip);
+  }
+
+  const next = nextRaceDate(save);
+  if (next && next > save.world.date) {
+    const jump = advanceTime(save, diffDays(save.world.date, next));
+    return {
+      days: jump.days,
+      headlines: [...headlines, ...jump.headlines],
+      seasonEnded: jump.seasonEnded,
+      reachedEventDate: next,
+      f1Recap: recap ?? undefined,
+    };
+  }
+  if (!next) {
+    rollSeasonEnd(save);
+    return { days: 0, headlines, seasonEnded: true, f1Recap: recap ?? undefined };
+  }
+  return { days: 0, headlines, f1Recap: recap ?? undefined, reachedEventDate: next };
+}
+
+export function simulateSeason(save: Save): AdvanceOutcome {
+  let outcome: AdvanceOutcome = { days: 0, headlines: [] };
+  let guard = 0;
+  while (guard++ < 200) {
+    // Auto-resolve non-critical decisions during full-season sim so it doesn't stall
+    if (save.decisions.length > 0) {
+      const dec = save.decisions[0];
+      const opt = dec.options[0]?.id ?? 'accept';
+      resolveDecision(save, dec.id, opt, new Rng(`${save.id}:autodec:${guard}`));
+    }
+    const next = getNextEventDate(save);
+    if (!next) {
+      rollSeasonEnd(save);
+      outcome.seasonEnded = true;
+      outcome.headlines.unshift(`Stagione ${save.world.season - 1} conclusa.`);
+      break;
+    }
+    const days = Math.max(1, diffDays(save.world.date, next));
+    const o = advanceTime(save, days);
+    outcome.days += o.days || days;
+    outcome.headlines.push(...o.headlines);
+    if (o.seasonEnded) { outcome.seasonEnded = true; break; }
+  }
+  return outcome;
+}
+
+function getNextEventDate(save: Save): string | null {
+  if (save.sport === 'football') return nextFixtureDate(save);
+  if (save.sport === 'f1') return nextRaceDate(save);
+  if (save.sport === 'tennis') return nextTournamentDate(save);
+  return null;
+}
+
+function rollSeasonEnd(save: Save): void {
+  const rng = new Rng(`${save.id}:season:${save.world.season}`);
+  // Capture records & awards BEFORE sport engines reset season stats
+  updateRecordsAfterSeason(save);
+  grantSeasonAwards(save);
+  generateSeasonReview(save);
+  if (save.sport === 'football') endFootballSeason(save, rng);
+  else if (save.sport === 'f1') endF1Season(save, rng);
+  else if (save.sport === 'tennis') endTennisSeason(save, rng);
+  runWorldAiSeasonEnd(save, rng);
+}
+
+function simulateTennisRange(save: Save, days: number): unknown[] {
+  const out: unknown[] = [];
+  let currentDate = save.world.date;
+  const endDate = addDays(currentDate, days);
+  let guard = 0;
+  while (currentDate <= endDate && guard < 200) {
+    guard++;
+    const weekEvents = tournamentsOnDate(save, currentDate);
+    if (weekEvents.length) {
+      const userEvent = pickUserTournament(save, weekEvents);
+      const used = new Set<string>();
+      if (save.controlledAthleteId) used.add(save.controlledAthleteId);
+      for (const tournament of weekEvents) {
+        const rngT = new Rng(`${save.id}:${currentDate}:${tournament.id}`);
+        ensureTourDepth(save, rngT);
+        const includeUser = userEvent?.id === tournament.id && userWantsToPlay(save, tournament);
+        const lists = assembleEntryLists(save, tournament, includeUser);
+        for (const p of lists.direct) used.add(p.id);
+        for (const p of lists.qualifying) used.add(p.id);
+        let main = lists.direct.slice();
+        if (lists.qualifying.length >= 2) {
+          const q = runQualifying(save, tournament, rngT, lists.qualifying);
+          main = [...main, ...q.winners];
+        }
+        const leftovers = save.tennis!.players
+          .filter(p => !used.has(p.id) && p.injured.length === 0 && !p.retired)
+          .sort((a, b) => a.ranking - b.ranking);
+        while (main.length < tournament.drawSize && leftovers.length) {
+          const next = leftovers.shift()!;
+          used.add(next.id);
+          main.push(next);
+        }
+        const result = simulateTournament(save, tournament, rngT, main);
+        out.push(result);
+        for (const m of result.matches) {
+          if (m.player1Id) used.add(m.player1Id);
+          if (m.player2Id) used.add(m.player2Id);
+        }
+        if (includeUser) setUserQualCampaign(save, null);
+      }
+    }
+    for (const p of save.tennis!.players) p.fatigue = Math.max(0, p.fatigue - 5);
+    currentDate = addDays(currentDate, 1);
+  }
+  save.world.date = endDate;
+  save.world.dayIndex += days;
+  return out;
+}
+
+function matchHeadline(save: Save, m: any): string {
+  const home = save.football!.clubs.find(c => c.id === m.homeId)?.shortName ?? m.homeId;
+  const away = save.football!.clubs.find(c => c.id === m.awayId)?.shortName ?? m.awayId;
+  return `Calcio: ${home} ${m.homeGoals}-${m.awayGoals} ${away}`;
+}
+
+function raceHeadline(save: Save, race: any): string {
+  if (!race?.finishers?.length) return 'GP senza risultati';
+  const winner = save.f1?.teams.flatMap(t => t.drivers).find(d => d.id === race.finishers[0].driverId);
+  return `GP: numero ${race.round}, vince ${winner ? `${winner.firstName} ${winner.lastName}` : '—'}`;
+}
+
+/** Load per-driver strategy from save.flags.strategy_<driverId> or global strategy. */
+export function loadUserF1Strategy(save: Save): { driver?: F1Driver; strategy?: F1RaceStrategy } {
+  if (!save.f1) return {};
+  const all = save.f1.teams.flatMap(t => t.drivers);
+  const controlled = all.find(d => d.id === save.controlledAthleteId);
+  const team = save.f1.teams.find(t => t.id === save.teamId);
+
+  const parse = (raw: unknown): F1RaceStrategy | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    try {
+      const o = JSON.parse(raw);
+      return {
+        plan: o.plan ?? 'one_stop',
+        startingTyre: o.startingTyre ?? 'medium',
+        pitWindow: o.pitWindow ?? [10, 30],
+        aggressiveness: Number(o.aggressiveness ?? 50),
+        fuelMode: Number(o.fuelMode ?? 50),
+        ersMode: Number(o.ersMode ?? 50),
+        risk: Number(o.risk ?? 40),
+      };
+    } catch { return undefined; }
+  };
+
+  // Prefer per-driver for controlled athlete
+  if (controlled) {
+    const s = parse(save.flags[`strategy_${controlled.id}`]) ?? parse(save.flags.strategy);
+    if (s) return { driver: controlled, strategy: s };
+  }
+  // Team principal: apply first driver's stored strategy as template
+  if (team?.drivers[0]) {
+    const s = parse(save.flags[`strategy_${team.drivers[0].id}`]) ?? parse(save.flags.strategy);
+    if (s) return { driver: team.drivers[0], strategy: s };
+  }
+  return {};
+}
+
+export { resolveDecision };

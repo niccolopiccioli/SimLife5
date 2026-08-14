@@ -1,0 +1,36 @@
+{
+  "name": "sports-career-simulator",
+  "private": true,
+  "version": "0.8.7",
+  "type": "module",
+  "description": "Sports Career Simulator - deep managerial simulation for Football, F1 and Tennis",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --noEmit",
+    "lint": "eslint . --ext ts,tsx --max-warnings 0",
+    "smoke": "tsx --tsconfig tsconfig.app.json scripts/smoke.ts"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "date-fns": "^3.6.0",
+    "nanoid": "^5.0.7",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2",
+    "recharts": "^2.12.7",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.45",
+    "tailwindcss": "^3.4.10",
+    "tsx": "^4.23.11",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.3"
+  }
+}
