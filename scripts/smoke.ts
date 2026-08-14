@@ -498,9 +498,9 @@ async function main() {
   const club = save.football!.clubs.find(c => c.id === save.clubId)!;
   const beforeForm = club.tactics.formation;
   lineup.setFormation(club, '4-2-3-1');
+  club.tactics = lineup.autoPickBestXI(club);
   summary('Lineup auto XI fills 11', club.tactics.starting11.filter(Boolean).length === 11, `${club.tactics.formation} chem ${lineup.lineupChemistry(club)}`);
   club.tactics.formation = beforeForm;
-  club.tactics = lineup.autoPickBestXI(club);
 
   const nextLive = liveMod.findNextUserMatch(save);
   if (nextLive) {
