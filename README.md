@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.22-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.23-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,17 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.22)
+## 🧠 Cosa c'è dentro (v0.8.23)
+
+<details><summary><b>🎨 Restyle · /saves (v0.8.23)</b></summary>
+
+- **Carriere salvate ridisegnate**: header con kicker, CTA "Nuova carriera" + import,
+  righe con stripe colore sport, badge sport/modalità/entità, hover strutturato
+- **Continua con identità sport**: ogni riga ha il bottone nel colore dello sport della carriera
+- **Statistiche reali**: carriere, sport attivi, modalità usate, ultimo aggiornamento
+  (calcolati dai dati, non hardcoded)
+- **Impatto UX**: azione principale dominante, filtro sport più leggibile, densità ordinata
+</details>
 
 <details><summary><b>🎨 Restyle · HOME (v0.8.22)</b></summary>
 
