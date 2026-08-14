@@ -190,6 +190,12 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Nazionali calcio: finestre FIFA, convocazioni, caps, assenze — `engine/football/internationals.ts`
 
+## Completato in v0.8.21
+
+- Design system v2 (FASE 1 restyle): `DESIGN_SYSTEM.md` + token palette/typography/spacing/stati
+- Fondamenta applicate: index.css riscritto (layer base/components, chip con dot, btn-primary a contrasto, focus-visible), tailwind config aggiornata, Stat con delta ↑↓, Card con kicker
+- Restyle progressivo schermate (FASE 2) in corso: HOME → /saves → wizard → layout → tennis → calcio → F1 → database → settings
+
 ## Completato in v0.8.20
 
 - Avanza evento intelligente: se sei già su un evento salta al prossimo futuro (niente più +1 giorno sprecati) — `advanceToNextEvent`

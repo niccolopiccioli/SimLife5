@@ -6,7 +6,7 @@
 
 ⚽ Allenatore &nbsp;·&nbsp; 👟 Calciatore &nbsp;·&nbsp; 🏎️ Pilota &nbsp;·&nbsp; 👔 Team Principal &nbsp;·&nbsp; 🎾 Tennista &nbsp;·&nbsp; 🧢 Coach
 
-<img src="https://img.shields.io/badge/versione-0.8.20-34d399?style=for-the-badge" alt="versione">
+<img src="https://img.shields.io/badge/versione-0.8.21-34d399?style=for-the-badge" alt="versione">
 <img src="https://img.shields.io/badge/Vite-React%20%2B%20TypeScript-646cff?style=for-the-badge" alt="stack">
 <img src="https://img.shields.io/badge/Zustand%20%2B%20Tailwind%20%2B%20Recharts-dark?style=for-the-badge" alt="lib">
 <img src="https://img.shields.io/badge/zero%20backend-100%25%20browser-0ea5e9?style=for-the-badge" alt="zero backend">
@@ -163,7 +163,20 @@ pnpm build       # build di produzione in dist/
 pnpm tsx --tsconfig tsconfig.app.json scripts/smoke.ts   # smoke test motori
 ```
 
-## 🧠 Cosa c'è dentro (v0.8.20)
+## 🧠 Cosa c'è dentro (v0.8.21)
+
+<details><summary><b>🎨 Design System v2 — fondamenta (v0.8.21)</b></summary>
+
+- **Design system completo** definito e applicato alle fondamenta: palette a 6 livelli di
+  profondità, colori funzionali (ok/warn/bad/info/gold), identità per sport, scala
+  tipografica (display/text/mono), scala spaziature 4px, stati UI globali (hover/active/
+  disabled/**focus-visible ring**) — specifica in `DESIGN_SYSTEM.md`
+- **Componenti base ridisegnati**: card con header kicker+titolo, badge pill con punto
+  indicatore per i toni funzionali, Stat con **delta ↑↓** (verde/rosso), bottoni con
+  contrasto corretto (testo scuro su accent), input su superficie "sunken"
+- **Impatto UX**: più contrasto sui dati importanti, gerarchia esplicita, feedback
+  immediato — il restyle delle schermate parte da qui
+</details>
 
 <details><summary><b>⏱️ Core — Avanza evento intelligente (v0.8.20)</b></summary>
 

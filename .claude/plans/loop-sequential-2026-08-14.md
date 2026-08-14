@@ -44,13 +44,19 @@ Altrimenti priorità assoluta a: 1) sistemi di simulazione · 2) AI decisionale 
 
 ## Lavoro in corso
 
-**TENNIS: 4/4 pilastri COMPLETATI** (v0.8.15 → v0.8.17):
-1. ✅ punti difesi anno su anno — T1
-2. ✅ ranking live nei tornei — T3
-3. ✅ scelta tornei strategica (fatica/punti/superficie) — T1+T2
-4. ✅ AI pianificazione stagione — T1
+**RESTYLE COMPLETO (nuova direttiva 2026-08-14).** Ordine rigido:
 
-**Prossimo focus: CALCIO** (poi F1), sempre una feature completa per iterazione.
+- **FASE 1** (una volta): design system completo — palette, tipografia, spaziature, componenti
+  base, stati UI, tema dark, principio visivo (dashboard sportiva data-driven). Vietato
+  iniziare schermate prima della FASE 1.
+- **FASE 2** (una schermata per ciclo): HOME → /saves → wizard → layout carriera
+  (sidebar+topbar) → tennis → calcio → F1 → database → settings.
+
+Regole: ridisegno completo per schermata, niente componenti legacy mescolati, struttura
+logica SBS invariata, solo dati reali, coerenza globale, ogni sport con identità propria.
+Dopo ogni ciclo: gate + README (versione, schermata, impatto UX) + commit atomico.
+
+Storico: run autonomo T1-T6 completate (v0.8.15→v0.8.20); loop precedente annullato dalla presente direttiva.
 
 ## Strategia branch
 

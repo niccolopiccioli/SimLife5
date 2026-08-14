@@ -4,15 +4,16 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: { DEFAULT: '#070a11', soft: '#0b0f18', card: '#0e121d', elevated: '#151a28' },
-        line: { DEFAULT: '#232b3e', soft: '#191f2e' },
-        ink: { DEFAULT: '#eef1f9', muted: '#98a2b8', dim: '#5f6a80' },
+        bg: { DEFAULT: '#05070d', soft: '#0a0e17', card: '#0d1220', elevated: '#131a2b', sunken: '#080b12' },
+        line: { DEFAULT: '#1e2739', soft: '#151d2c' },
+        ink: { DEFAULT: '#eef2f9', muted: '#9aa7bc', dim: '#606d85' },
         brand: { 50: '#eef4ff', 100: '#d9e6ff', 400: '#7c9cff', 500: '#4a74f0', 600: '#3558c9', 700: '#27417f' },
         accent: 'rgb(var(--acc) / <alpha-value>)',
         'accent-deep': 'rgb(var(--acc-deep) / <alpha-value>)',
         ok: { DEFAULT: '#22c55e', soft: '#16a34a' },
         warn: { DEFAULT: '#f59e0b', soft: '#d97706' },
         bad: { DEFAULT: '#ef4444', soft: '#dc2626' },
+        info: { DEFAULT: '#38bdf8', soft: '#0ea5e9' },
         gold: '#f5c451',
       },
       fontFamily: {

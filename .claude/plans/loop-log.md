@@ -1,5 +1,9 @@
 # Log del Loop — sequential/safe
 
+## ✅ T6 COMPLETATA — Core: avanza evento intelligente (cf85b73, v0.8.20)
+Fix bug utente: data ferma su Avanza evento/Stagione. advanceToNextEvent salta gli eventi "di oggi",
+F1 nextRaceDate esclude i GP conclusi (niente doppie sim né freeze). Smoke + verifica UI 3 sport.
+
 ## ✅ T5 COMPLETATA — Calcio: obiettivi board adattivi (90a7c31, v0.8.19)
 adaptBoardObjectives a ~60% del campionato · fiducia +4/-6 · news dedicata · smoke.
 Verificato runtime: 'Salvezza tranquilla' → 'Top 4 e Champions' + news + conf aggiornata.

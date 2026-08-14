@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 interface CardProps {
   title?: ReactNode;
   subtitle?: ReactNode;
+  kicker?: ReactNode;
   actions?: ReactNode;
   className?: string;
   bodyClassName?: string;
@@ -12,14 +13,15 @@ interface CardProps {
   padded?: boolean;
 }
 
-export function Card({ title, subtitle, actions, className, bodyClassName, flat, children, padded = true }: CardProps) {
+export function Card({ title, subtitle, kicker, actions, className, bodyClassName, flat, children, padded = true }: CardProps) {
   return (
     <section className={clsx(flat ? 'card-soft' : 'card', className)}>
-      {(title || actions) && (
-        <header className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-line">
+      {(title || kicker || actions) && (
+        <header className="flex items-start justify-between gap-3 px-4 pt-3.5 pb-3 border-b border-line-soft">
           <div className="min-w-0">
-            {typeof title === 'string' ? <h3 className="display text-[15px] font-semibold leading-tight truncate">{title}</h3> : title}
-            {subtitle && <p className="text-xs text-ink-muted mt-0.5 truncate">{subtitle}</p>}
+            {kicker && <div className="kicker mb-0.5">{kicker}</div>}
+            {typeof title === 'string' ? <h3 className="display text-[16px] font-bold leading-tight truncate">{title}</h3> : title}
+            {subtitle && <p className="text-[11px] text-ink-dim mt-0.5 truncate">{subtitle}</p>}
           </div>
           {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
         </header>
@@ -29,12 +31,17 @@ export function Card({ title, subtitle, actions, className, bodyClassName, flat,
   );
 }
 
-export function Stat({ label, value, sub, accent }: { label: ReactNode; value: ReactNode; sub?: ReactNode; accent?: 'brand' | 'ok' | 'warn' | 'bad' | 'gold' }) {
+export function Stat({ label, value, sub, accent, delta }: { label: ReactNode; value: ReactNode; sub?: ReactNode; accent?: 'brand' | 'ok' | 'warn' | 'bad' | 'gold'; delta?: number }) {
   const color = accent === 'ok' ? 'text-ok' : accent === 'warn' ? 'text-warn' : accent === 'bad' ? 'text-bad' : accent === 'gold' ? 'text-gold' : accent === 'brand' ? 'text-accent' : 'text-ink';
   return (
     <div className="stat-tile">
-      <div className="text-[10px] uppercase tracking-[0.14em] font-semibold text-ink-muted">{label}</div>
-      <div className={`mt-0.5 display text-[22px] font-semibold leading-none tabular-nums ${color}`}>{value}</div>
+      <div className="text-[10px] uppercase tracking-[0.14em] font-bold text-ink-dim">{label}</div>
+      <div className="mt-1 flex items-baseline gap-1.5">
+        <div className={`display text-[22px] font-semibold leading-none tabular-nums ${color}`}>{value}</div>
+        {typeof delta === 'number' && delta !== 0 && (
+          <span className={`text-[11px] font-bold tabular-nums ${delta > 0 ? 'text-ok' : 'text-bad'}`}>{delta > 0 ? '↑' : '↓'}{Math.abs(delta)}</span>
+        )}
+      </div>
       {sub && <div className="text-[11px] text-ink-dim mt-1">{sub}</div>}
     </div>
   );
