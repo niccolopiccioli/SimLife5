@@ -55,7 +55,7 @@ export function FootballPitch({
       <div className="broadcast-scorebar">
         <div className="flex items-center gap-2 min-w-0">
           <span className="broadcast-live">{phase === 'live' ? 'LIVE' : phaseLabel}</span>
-          {competition && <span className="hidden sm:inline text-[10px] uppercase tracking-[0.16em] text-white/40 truncate">{competition}</span>}
+          {competition && <span className="hidden sm:inline text-[12px] uppercase tracking-[0.16em] text-white/40 truncate">{competition}</span>}
         </div>
         <div className="flex items-center gap-3 min-w-0">
           <span className="display text-sm sm:text-base font-black truncate max-w-[7rem] sm:max-w-[10rem]" style={{ color: homeColor }}>{homeName}</span>
@@ -64,7 +64,7 @@ export function FootballPitch({
           </span>
           <span className="display text-sm sm:text-base font-black truncate max-w-[7rem] sm:max-w-[10rem] text-right" style={{ color: awayColor }}>{awayName}</span>
         </div>
-        <div className="text-right text-[10px] uppercase tracking-wider text-white/45 font-bold tabular-nums">
+        <div className="text-right text-[12px] uppercase tracking-wider text-white/45 font-bold tabular-nums">
           {phase === 'live' ? `${minute}'` : phaseLabel}
           {weather && <div className="font-medium normal-case tracking-normal text-white/35">{weatherLabel(weather)}</div>}
         </div>
@@ -110,7 +110,7 @@ export function FootballPitch({
                     boxShadow: `0 0 10px ${m.side === 'home' ? homeColor : awayColor}99`,
                   }}
                 />
-                <span className="hidden sm:block mt-0.5 text-[8px] font-bold uppercase tracking-wide text-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] max-w-[3.4rem] truncate">
+                <span className="hidden sm:block mt-0.5 text-[10px] font-bold uppercase tracking-wide text-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] max-w-[3.4rem] truncate">
                   {m.name}
                 </span>
               </div>
@@ -135,14 +135,14 @@ export function FootballPitch({
         {flash && lastKind === 'yellow' && <div key={`y-${minute}`} className="card-flash-yellow pointer-events-none" />}
 
         <div className="absolute bottom-2 left-3 right-3 flex items-center gap-2">
-          <span className="text-[9px] font-black uppercase tracking-wider text-white/50 w-8">{homeName.slice(0, 3)}</span>
+          <span className="text-[10px] font-black uppercase tracking-wider text-white/50 w-8">{homeName.slice(0, 3)}</span>
           <div className="flex-1 h-1.5 rounded-full bg-black/50 overflow-hidden border border-white/10">
             <div
               className="h-full transition-all duration-700"
               style={{ width: `${pressureHome}%`, background: `linear-gradient(90deg, ${homeColor}, ${homeColor}cc)` }}
             />
           </div>
-          <span className="text-[9px] font-black uppercase tracking-wider text-white/50 w-8 text-right">{awayName.slice(0, 3)}</span>
+          <span className="text-[10px] font-black uppercase tracking-wider text-white/50 w-8 text-right">{awayName.slice(0, 3)}</span>
         </div>
       </div>
     </div>
@@ -191,7 +191,7 @@ export function BroadcastKickoff({
         background: `linear-gradient(120deg, ${homeColor}33 0%, transparent 40%, transparent 60%, ${awayColor}33 100%)`,
       }} />
       <div className="relative p-6 sm:p-8 text-center space-y-4">
-        <div className="text-[10px] font-black uppercase tracking-[0.22em] text-white/50">{competition}</div>
+        <div className="text-[12px] font-black uppercase tracking-[0.22em] text-white/50">{competition}</div>
         <div className="flex items-center justify-center gap-4 sm:gap-8">
           <div className="min-w-0">
             <div className="display text-2xl sm:text-4xl font-black text-white leading-none truncate">{homeName}</div>

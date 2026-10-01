@@ -363,13 +363,14 @@ function selectScorers(club: FootClub, goals: number, rng: Rng): ScorerSelect[] 
     .filter((p): p is FootPlayer => !!p && isAvailable(p));
   const fwd = starters.filter(p => ['ST','CF','LW','RW','CAM'].includes(p.position));
   const mid = starters.filter(p => ['CM','CDM','LM','RM'].includes(p.position));
+  const weakFootFactor = (p: FootPlayer) => 0.92 + (p.weakFoot ?? 3) * 0.03;
   // weights
   const weightedPool: { p: FootPlayer; w: number }[] = [
-    ...fwd.map(p => ({ p, w: p.skills.shooting * 1.0 + p.form * 2 + 8 })),
-    ...mid.map(p => ({ p, w: p.skills.shooting * 0.3 + p.form + 1 })),
+    ...fwd.map(p => ({ p, w: (p.skills.shooting * 1.0 + p.form * 2 + 8) * weakFootFactor(p) })),
+    ...mid.map(p => ({ p, w: (p.skills.shooting * 0.3 + p.form + 1) * weakFootFactor(p) })),
   ];
   if (weightedPool.length === 0) {
-    starters.forEach(p => weightedPool.push({ p, w: 1 + p.skills.shooting * 0.3 }));
+    starters.forEach(p => weightedPool.push({ p, w: (1 + p.skills.shooting * 0.3) * weakFootFactor(p) }));
   }
   for (let i = 0; i < goals; i++) {
     if (weightedPool.length === 0) break;

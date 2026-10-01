@@ -4,7 +4,7 @@
 import type { Save, FootStaffMember, F1StaffMember } from '@/types';
 import { uid } from '@/lib/util/id';
 import { Rng } from '@/lib/util/rng';
-import { NAME_POOLS } from '@/data/names';
+import { NAME_POOLS, pickFirstName, pickLastName } from '@/data/names';
 import { emitNews } from '@/engine/common/news';
 import { clamp } from '@/lib/util/math';
 
@@ -64,8 +64,8 @@ export function refreshStaffCandidates(save: Save, rng: Rng): void {
       return {
         id: uid('stf'),
         kind: 'staff',
-        firstName: rng.pick(pool.first),
-        lastName: rng.pick(pool.last),
+        firstName: pickFirstName(rng, pool),
+        lastName: pickLastName(rng, pool),
         nationality: country,
         birthDate: `${rng.int(1968, 1992)}-01-01`,
         role,
@@ -86,8 +86,8 @@ export function refreshStaffCandidates(save: Save, rng: Rng): void {
       const pool = NAME_POOLS[nat] ?? NAME_POOLS.WORLD;
       return {
         id: uid('f1stf'),
-        firstName: rng.pick(pool.first),
-        lastName: rng.pick(pool.last),
+        firstName: pickFirstName(rng, pool),
+        lastName: pickLastName(rng, pool),
         nationality: nat,
         birthDate: `${rng.int(1970, 1995)}-01-01`,
         role,

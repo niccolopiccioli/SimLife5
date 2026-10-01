@@ -120,6 +120,27 @@ la squadra/giocatore controllato). Mai come sfondo decorativo di intere sezioni.
 ### EmptyState
 - Centrato, icona dim, titolo body, hint micro, azione opzionale.
 
+### PageHeader
+- Intestazione di pagina obbligatoria per ogni sezione: kicker accent con barra → titolo
+  display 26-32 uppercase → subtitle 13px → KPI tiles opzionali + azioni a destra.
+- Risponde a: dove sono, cosa guardo, cosa è importante, cosa posso fare.
+
+### Tabelle dati (`.tbl`)
+- Un unico linguaggio per tutte le tabelle: header sticky uppercase micro, numeri
+  right-aligned `tbl-num`/`tbl-center` con tabular-nums, hover riga, riga utente `tbl-mine`
+  (sfondo accent + barra laterale), ultima riga senza bordo.
+
+### Timeline (`.tl-*`)
+- Nodi `.tl-node` (done/now/next) + connettore verticale `.tl-connector` per calendari,
+  storico carriera e archivio stagioni.
+
+### FocusCard (allenamento)
+- Card selezionabile con titolo display, descrizione e chip effetti reali
+  (delta attributo/fatica presi da `engine/common/training.ts`, mai inventati).
+
+### Form chip (`.form-chip`)
+- W/D/L colorati (ok/neutro/bad) per serie di risultati ovunque servano.
+
 ### Feedback azioni
 - Ogni mutazione → toast (già esistente) + transizioni 150-300ms su hover/active.
 

@@ -4,7 +4,7 @@
  * Used by the new-career wizard and createNewSave — keep free of React.
  */
 import type {
-  CareerMode, ControlledManager, DifficultyPreset, F1Driver, F1DriverSkills,
+  CareerMode, ControlledManager, DifficultyPreset, F1Driver, F1DriverSkills, F1DrivingStyle,
   FootPlayer, FootPosition, FootTacticStyle, TennisPlayer,
 } from '@/types';
 import { DIFFICULTY_PRESETS } from '@/config/constants';
@@ -216,7 +216,10 @@ export interface FootPlayerBuildInput {
   nationality?: string;
   age?: number;
   position?: FootPosition;
+  secondaryPos?: FootPosition;
   foot?: 'L' | 'R';
+  weakFoot?: number;
+  shirtName?: string;
   attrs?: Record<string, number>; // pac sho pas dri def phy 0..20
 }
 
@@ -243,16 +246,19 @@ export function buildFootPlayer(input: FootPlayerBuildInput): FootPlayer {
   const potential = clamp(overall + (pkg?.id === 'fp_wonderkid' ? 28 : 18) - Math.floor(attrBudgetFor(input.difficulty) / 20), overall + 5, 97);
   const age = input.age ?? pkg?.age ?? 18;
   const position = input.position ?? pkg?.position ?? 'ST';
+  const altPositions = input.secondaryPos && input.secondaryPos !== position ? [input.secondaryPos] : [];
+  const weakFoot = clamp(Math.round(input.weakFoot ?? 3), 1, 5);
   const id = uid('fp');
   const first = input.firstName.trim() || 'Marco';
   const last = input.lastName.trim() || 'Rossi';
+  const shirt = (input.shirtName ?? '').trim() || last;
   const mult = pkg?.marketMult ?? 1;
   return {
     id, kind: 'football_player', firstName: first, lastName: last,
     nationality: input.nationality ?? 'IT', nationalityName: countryName(input.nationality ?? 'IT'),
     birthDate: birthFromAge(age), avatar: avatarDataUri(id, first[0] + last[0]),
     heightCm: 180, weightKg: 75, form: 0, fatigue: 0, morale: 70, confidence: 60,
-    position, altPositions: [], preferredFoot: input.foot ?? 'R', overall, potential, skills,
+    position, altPositions, preferredFoot: input.foot ?? 'R', weakFoot, shirtName: shirt.toUpperCase().slice(0, 12), overall, potential, skills,
     advanced: { ...STARTER_ADVANCED },
     value: Math.round((600_000 + overall * 50_000) * mult),
     wage: Math.round((80_000 + overall * 4_000) * mult),
@@ -269,6 +275,8 @@ export interface F1DriverBuildInput {
   lastName: string;
   nationality?: string;
   number?: number;
+  code?: string;
+  drivingStyle?: F1DrivingStyle;
   attrs?: Record<string, number>; // exp rac awa pac 0..20
 }
 
@@ -311,6 +319,9 @@ export function buildF1Driver(input: F1DriverBuildInput): F1Driver {
   const id = uid('dv');
   const first = input.firstName.trim() || 'Marco';
   const last = input.lastName.trim() || 'Rossi';
+  const clean = last.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z]/g, '');
+  const code = ((input.code ?? '').replace(/[^A-Za-z]/g, '').slice(0, 3) || clean.slice(0, 3) || '???').toUpperCase();
+  const drivingStyle: F1DrivingStyle = input.drivingStyle ?? 'balanced';
   const age = pkg?.age ?? 22;
   const empty = { races: 0, wins: 0, podiums: 0, poles: 0, points: 0, dnfs: 0, fastestLaps: 0, avgPosition: 0, bestFinish: 0 };
   return {
@@ -319,6 +330,7 @@ export function buildF1Driver(input: F1DriverBuildInput): F1Driver {
     birthDate: birthFromAge(age, 4, 9), avatar: avatarDataUri(id, first[0] + last[0]),
     heightCm: 178, weightKg: 70, form: 0, fatigue: 0, morale: 75, confidence: 70 + Math.min(10, Math.round(rep / 10)),
     number: input.number ?? 16, helmetColor: '#3b6df5', reputation: rep,
+    code, drivingStyle,
     skills,
     value: Math.round((800_000 + overall * 40_000) * mult),
     wage: Math.round((400_000 + overall * 12_000) * mult),
@@ -336,6 +348,8 @@ export interface TennisPlayerBuildInput {
   nationality?: string;
   age?: number;
   hand?: 'L' | 'R';
+  backhand?: 'one' | 'two';
+  nickname?: string;
   attrs?: Record<string, number>; // for bh srv vol spd stam
 }
 
@@ -402,7 +416,8 @@ export function buildTennisPlayer(input: TennisPlayerBuildInput): TennisPlayer {
     nationality: input.nationality ?? 'IT', nationalityName: countryName(input.nationality ?? 'IT'),
     birthDate: birthFromAge(age, 7, 12), avatar: avatarDataUri(id, first[0] + last[0]),
     heightCm: 180, weightKg: 70, form: 0, fatigue: 0, morale: 70, confidence: 65,
-    height: 180, dominantHand: input.hand ?? 'R', backhand: 'two', style: 'allround',
+    height: 180, dominantHand: input.hand ?? 'R', backhand: input.backhand ?? 'two', style: 'allround',
+    nickname: (input.nickname ?? '').trim() || undefined,
     technical, physical, mental, surface,
     overall, potential, ranking: 256, rankingPoints: 0, racePoints: 0,
     reputation: clamp(Math.round((pkg?.reputation ?? 35) + (overall - 60) * 0.6), 15, 80),

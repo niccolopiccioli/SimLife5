@@ -1,14 +1,36 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
-import type { MenuSection } from '@/pages/Career/menu';
+import type { NavMacro } from '@/pages/Career/menu';
 import Button from '@/components/ui/Button';
 import { useGameStore } from '@/store/useGameStore';
 import { dateLabel, weekday } from '@/lib/util/date';
 import { SportBadge, Badge, Avatar } from '@/components/ui/Avatar';
 
-export function CareerShell({ menu, activeTab, onChange, controlledName, children, sport, roleLabel }: {
-  menu: MenuSection[];
+export function CareerShell({
+  nav,
+  activeTab,
+  onChange,
+  controlledName,
+  children,
+  sport,
+  roleLabel,
+  currentDate,
+  season,
+  hideNav,
+  onNextDay,
+  onNextWeek,
+  onNextEvent,
+  onSimSeason,
+  busy = false,
+  onOpenNotifications,
+  backLabel,
+  onBack,
+  showControls = true,
+  weekendLocked = false,
+  racingLocked = false,
+}: {
+  nav: NavMacro[];
   activeTab: string;
   onChange: (id: string) => void;
   controlledName: string;
@@ -16,64 +38,218 @@ export function CareerShell({ menu, activeTab, onChange, controlledName, childre
   children: ReactNode;
   /** Role under the name in the sidebar footer (e.g. Tennista, Team Principal). */
   roleLabel?: string;
+  currentDate?: string;
+  season?: number;
+  hideNav?: boolean;
+  onNextDay?: () => void;
+  onNextWeek?: () => void;
+  onNextEvent?: () => void;
+  onSimSeason?: () => void;
+  busy?: boolean;
+  onOpenNotifications?: () => void;
+  backLabel?: string;
+  onBack?: () => void;
+  showControls?: boolean;
+  weekendLocked?: boolean;
+  racingLocked?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="min-h-full flex bg-bg career-floor" data-sport={sport}>
+    <div className="h-[100dvh] overflow-hidden flex flex-col bg-bg career-floor" data-sport={sport}>
       <div className="fixed inset-0 sport-glow pointer-events-none" />
-      {open && (
-        <button
-          type="button"
-          className="lg:hidden fixed inset-0 z-20 bg-black/55 backdrop-blur-[2px]"
-          aria-label="Chiudi menu"
-          onClick={() => setOpen(false)}
-        />
-      )}
-      <aside
-        className={clsx(
-          'fixed lg:static inset-y-0 left-0 z-30 w-[15.5rem] shrink-0 carbon-side border-r border-white/5 flex flex-col transition-transform lg:translate-x-0',
-          open ? 'translate-x-0' : '-translate-x-full',
-        )}
-      >
-        <SidebarHeader sport={sport} />
-        <nav className="flex-1 overflow-y-auto no-scrollbar px-2 py-3 space-y-3">
-          {menu.map(section => (
-            <div key={section.title}>
-              <div className="menu-label">{section.title}</div>
-              <ul className="space-y-0.5">
-                {section.items.map(item => (
-                  <li key={item.id}>
-                    <button
-                      className={clsx('menu-item group w-full', activeTab === item.id && 'menu-item-active')}
-                      onClick={() => { onChange(item.id); setOpen(false); }}
-                    >
-                      <span className="w-4 h-4 shrink-0 opacity-60 group-hover:opacity-100 transition-opacity grid place-items-center">
-                        {item.id === 'tracks' ? <PisteIcon /> : item.icon}
-                      </span>
-                      <span>{item.label}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </nav>
-        <SidebarFooter controlledName={controlledName} sport={sport} roleLabel={roleLabel} />
-      </aside>
-      {/* Mobile menu button */}
-      <button onClick={() => setOpen(o => !o)} className="lg:hidden fixed bottom-4 right-4 z-30 h-12 w-12 rounded-full bg-accent text-bg shadow-acc-glow flex items-center justify-center text-xl" aria-label="Menu">
-        {open ? '✕' : '☰'}
-      </button>
-      <div className="flex-1 min-w-0 flex flex-col relative">
+      <TopNav
+        nav={nav}
+        activeTab={activeTab}
+        onChange={onChange}
+        controlledName={controlledName}
+        sport={sport}
+        roleLabel={roleLabel}
+        currentDate={currentDate}
+        season={season}
+        hideNav={hideNav}
+        onNextDay={onNextDay}
+        onNextWeek={onNextWeek}
+        onNextEvent={onNextEvent}
+        onSimSeason={onSimSeason}
+        busy={busy}
+        onOpenNotifications={onOpenNotifications}
+        backLabel={backLabel}
+        onBack={onBack}
+        showControls={showControls}
+        weekendLocked={weekendLocked}
+        racingLocked={racingLocked}
+      />
+      <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
         {children}
       </div>
     </div>
   );
 }
 
+/** Top navigation: horizontal, scrollable right↔left (no left sidebar). */
+function TopNav({
+  nav,
+  activeTab,
+  onChange,
+  controlledName,
+  sport,
+  roleLabel,
+  currentDate,
+  season,
+  hideNav,
+  onNextDay,
+  onNextWeek,
+  onNextEvent,
+  onSimSeason,
+  busy,
+  onOpenNotifications,
+  backLabel,
+  onBack,
+  showControls,
+  weekendLocked,
+  racingLocked,
+}: {
+  nav: NavMacro[];
+  activeTab: string;
+  onChange: (id: string) => void;
+  controlledName: string;
+  sport: 'football' | 'f1' | 'tennis';
+  roleLabel?: string;
+  currentDate?: string;
+  season?: number;
+  hideNav?: boolean;
+  onNextDay?: () => void;
+  onNextWeek?: () => void;
+  onNextEvent?: () => void;
+  onSimSeason?: () => void;
+  busy?: boolean;
+  onOpenNotifications?: () => void;
+  backLabel?: string;
+  onBack?: () => void;
+  showControls?: boolean;
+  weekendLocked?: boolean;
+  racingLocked?: boolean;
+}) {
+  const navigate = useNavigate();
+  const notif = useGameStore(s => s.active?.notifications ?? []);
+  const decisions = useGameStore(s => s.active?.decisions?.length ?? 0);
+  const unread = notif.filter(n => !n.read).length;
+  const markAll = useGameStore(s => s.markAllRead);
+
+  const role = roleLabel ?? (sport === 'tennis' ? 'Tennista' : sport === 'f1' ? 'Pilota' : 'Manager');
+  const isActive = (m: NavMacro) => m.id === activeTab || m.subs.some(s => s.id === activeTab);
+
+  return (
+    <header className="app-nav shrink-0 z-30 border-b border-white/5 bg-[#07080c]/92 backdrop-blur-xl">
+      <div className="flex items-center gap-2 px-3 lg:px-4 h-14">
+        <button className="flex items-center gap-2.5 shrink-0 group" onClick={() => navigate('/')}>
+          <span className="h-9 w-9 rounded-xl bg-gradient-to-br from-accent to-accent-deep flex items-center justify-center display text-base font-bold text-bg shadow-[0_4px_12px_-4px_rgb(var(--acc)/0.5)]">SC</span>
+          <span className="hidden lg:inline display font-black uppercase text-sm tracking-[0.14em] group-hover:text-ink-muted transition-colors whitespace-nowrap">
+            {sport === 'f1' ? 'Paddock' : sport === 'tennis' ? 'Tour' : 'Club'}
+          </span>
+        </button>
+        <span className="hidden sm:inline shrink-0 text-ink-dim"><SportBadge sport={sport} /></span>
+
+        {currentDate !== undefined && season !== undefined && (
+          <div className="shrink-0 flex items-center gap-2.5 pl-1.5">
+            <div className="flex items-baseline gap-1.5">
+              <span className="kicker text-[10px]">Stagione</span>
+              <span className="display text-xl font-black leading-none text-accent tabular-nums session-clock">#{season}</span>
+            </div>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 border border-white/8">
+              <span className="text-[11px] uppercase tracking-[0.16em] text-ink-muted font-bold">{weekday(currentDate)}</span>
+              <span className="text-sm font-bold tabular-nums session-clock">{dateLabel(currentDate)}</span>
+            </div>
+          </div>
+        )}
+
+        {/* Back navigation button if any */}
+        {onBack && backLabel && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-ink-dim transition-colors hover:bg-bg-elevated hover:text-accent ml-1 shrink-0"
+          >
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
+              <path d="M12.5 8h-9M7.5 3.5 3 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {backLabel}
+          </button>
+        )}
+
+        {weekendLocked && (
+          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs font-black uppercase tracking-wider shrink-0">
+            <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+            Parco chiuso
+          </div>
+        )}
+        {/* scrollable macro nav: 1-7 / Q-E / ESC da tastiera, scroll right->left quando trabocca */}
+        {!hideNav && (
+          <nav className="flex-1 min-w-0 overflow-x-auto no-scrollbar mx-2">
+            <div className="flex items-center gap-1 min-w-max">
+              {nav.map(item => {
+                const active = isActive(item);
+                const isWeekendTab = item.id === 'play' || item.subs.some(s => s.id === 'raceday');
+                const disabled = !!racingLocked && !isWeekendTab;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => { if (disabled) return; onChange(item.id); }}
+                    disabled={disabled}
+                    title={disabled ? 'Gara in corso — guarda la diretta in Race Weekend' : undefined}
+                    className={clsx(
+                      'flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all',
+                      disabled ? 'opacity-35 cursor-not-allowed' :
+                      active ? 'bg-accent/10 text-accent ring-1 ring-accent/25' : 'text-ink-muted hover:text-ink hover:bg-white/5',
+                    )}
+                  >
+                    {item.id === 'tracks' ? <PisteIcon /> : <img src={item.icon} alt="" className="w-5 h-5 brightness-0 invert" draggable={false} />}
+                    <span>{item.label}</span>
+                    {item.subs.length > 1 && <span className="text-xs font-bold text-ink-dim">{item.subs.length}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
+
+        {/* Action Controls & Notifications Cluster */}
+        <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+          {(showControls ?? true) && onNextDay && (
+            <div className="flex items-center gap-1.5">
+              <TimeControl label="Giorno" onClick={onNextDay} disabled={busy || decisions > 0 || !!weekendLocked} title={weekendLocked ? 'Weekend in corso — chiudi il GP' : undefined} />
+              {onSimSeason && (
+                <Button variant="ghost" onClick={onSimSeason} disabled={busy || decisions > 0 || !!weekendLocked} title={weekendLocked ? 'Weekend in corso — chiudi il GP' : undefined}>Stagione</Button>
+              )}
+              {weekendLocked && <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300/80 hidden sm:inline">Weekend bloccato</span>}
+              {racingLocked && <span className="text-[11px] font-black uppercase tracking-wider text-red-300 hidden sm:inline">● LIVE</span>}
+            </div>
+          )}
+
+          {unread > 0 && (
+            <button type="button" onClick={() => onOpenNotifications?.()} className="inline-flex">
+              <Badge tone="brand">{unread} novità</Badge>
+            </button>
+          )}
+          {decisions > 0 && <Badge tone="warn">{decisions} decisioni</Badge>}
+          {unread > 0 && <Button variant="ghost" onClick={() => markAll()}>Segna lette</Button>}
+
+          <span className="hidden xl:flex items-center gap-2.5 rounded-xl bg-black/30 border border-white/8 px-2.5 py-1.5 ml-1">
+            <Avatar kind="person" seed={controlledName} label={controlledName.slice(0, 2)} size={30} />
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold leading-tight truncate max-w-[8.5rem] text-slate-100">{controlledName}</span>
+              <span className="block text-[10px] uppercase tracking-wider text-ink-dim font-semibold">{role}</span>
+            </span>
+          </span>
+          <Button variant="ghost" onClick={() => onChange('settings')} title="Impostazioni">⚙</Button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 function PisteIcon() {
   return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden>
+    <svg viewBox="0 0 16 16" className="h-5 w-5" aria-hidden>
       <path
         d="M3.2 11.2c.2-2.4 1.6-3.6 3.4-4.1 1.5-.4 2.6.1 3.6.7 1 .6 1.8 1 2.8.4 1.1-.6 1.6-2.2.9-3.4"
         fill="none"
@@ -99,50 +275,7 @@ function PisteIcon() {
   );
 }
 
-function SidebarHeader({ sport }: { sport: 'football' | 'f1' | 'tennis' }) {
-  const navigate = useNavigate();
-  return (
-    <div className="h-14 flex items-center gap-2.5 px-3.5 border-b border-white/5">
-      <button className="flex items-center gap-2.5 group" onClick={() => navigate('/')}>
-        <span className="h-8 w-8 rounded-lg bg-gradient-to-br from-accent to-accent-deep flex items-center justify-center display text-sm font-bold text-bg shadow-[0_4px_12px_-4px_rgb(var(--acc)/0.5)]">SC</span>
-        <span className="hidden lg:inline display font-black uppercase text-[13px] tracking-[0.14em] group-hover:text-ink-muted transition-colors">
-          {sport === 'f1' ? 'Paddock' : sport === 'tennis' ? 'Tour' : 'Club'}
-        </span>
-      </button>
-      <span className="ml-auto">
-        <SportBadge sport={sport} />
-      </span>
-    </div>
-  );
-}
-
-function SidebarFooter({ controlledName, sport, roleLabel }: {
-  controlledName: string;
-  sport: 'football' | 'f1' | 'tennis';
-  roleLabel?: string;
-}) {
-  const navigate = useNavigate();
-  const flush = useGameStore(s => s.flushActive);
-  const role = roleLabel
-    ?? (sport === 'tennis' ? 'Tennista' : sport === 'f1' ? 'Pilota' : 'Manager');
-  return (
-    <div className="border-t border-white/5 p-3 space-y-2">
-      <div className="flex items-center gap-2.5 rounded-xl bg-black/40 border border-white/8 px-2.5 py-2.5">
-        <Avatar kind="person" seed={controlledName} label={controlledName.slice(0, 2)} size={32} />
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-semibold truncate text-slate-100">{controlledName}</div>
-          <div className="text-[10px] uppercase tracking-wider text-ink-dim font-semibold">{role}</div>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="subtle" onClick={() => { flush(); }}>Salva</Button>
-        <Button variant="ghost" onClick={() => { navigate('/'); }}>Home</Button>
-      </div>
-    </div>
-  );
-}
-
-export function TopBar({ currentDate, season, onNextDay, onNextWeek, onNextEvent, onSimSeason, busy, onOpenNotifications }: {
+export function TopBar({ currentDate, season, onNextDay, onNextWeek, onNextEvent, onSimSeason, busy, onOpenNotifications, backLabel, onBack, showControls }: {
   currentDate: string;
   season: number;
   onNextDay: () => void;
@@ -151,42 +284,49 @@ export function TopBar({ currentDate, season, onNextDay, onNextWeek, onNextEvent
   onSimSeason: () => void;
   busy: boolean;
   onOpenNotifications?: () => void;
+  backLabel?: string;
+  onBack?: () => void;
+  showControls?: boolean;
 }) {
   const notif = useGameStore(s => s.active?.notifications ?? []);
   const decisions = useGameStore(s => s.active?.decisions?.length ?? 0);
   const unread = notif.filter(n => !n.read).length;
   const markAll = useGameStore(s => s.markAllRead);
   return (
-    <header className="sticky top-0 z-20 border-b border-white/5 bg-[#07080c]/88 backdrop-blur-xl">
-      <div className="px-4 lg:px-6 py-2 flex items-center gap-3 flex-wrap">
-        <div className="flex items-baseline gap-2">
-          <span className="kicker">Stagione</span>
-          <span className="display text-[28px] font-black leading-none text-accent tabular-nums session-clock">#{season}</span>
-        </div>
-        <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/5 border border-white/8">
-          <span className="text-[10px] uppercase tracking-[0.16em] text-ink-muted font-bold">{weekday(currentDate)}</span>
-          <span className="text-sm font-bold tabular-nums session-clock">{dateLabel(currentDate)}</span>
-        </div>
+    <header className="app-bar shrink-0 border-b border-white/5 bg-[#07080c]/88 backdrop-blur-xl">
+      <div className="px-4 lg:px-6 py-1.5 flex items-center gap-3 flex-wrap">
+        {onBack && backLabel && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold uppercase tracking-wider text-ink-dim transition-colors hover:bg-bg-elevated hover:text-accent"
+          >
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
+              <path d="M12.5 8h-9M7.5 3.5 3 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {backLabel}
+          </button>
+        )}
+        {(showControls ?? true) && (
+          <div className="flex items-center gap-1.5">
+            <TimeControl label="Giorno" onClick={onNextDay} disabled={busy || decisions > 0} />
+            <Button variant="ghost" onClick={onSimSeason} disabled={busy || decisions > 0}>Stagione</Button>
+          </div>
+        )}
         {unread > 0 && (
           <button type="button" onClick={() => { onOpenNotifications?.(); }} className="inline-flex">
             <Badge tone="brand">{unread} novità</Badge>
           </button>
         )}
         {decisions > 0 && <Badge tone="warn">{decisions} decisioni</Badge>}
-        <div className="ml-auto flex items-center gap-1.5">
-          {unread > 0 && <Button variant="ghost" onClick={() => markAll()}>Segna lette</Button>}
-          <TimeControl label="Giorno" onClick={onNextDay} disabled={busy || decisions > 0} />
-          <TimeControl label="Settimana" onClick={onNextWeek} disabled={busy || decisions > 0} />
-          <Button variant="primary" onClick={onNextEvent} disabled={busy || decisions > 0}>Avanza evento</Button>
-          <Button variant="ghost" onClick={onSimSeason} disabled={busy || decisions > 0}>Stagione</Button>
-        </div>
+        {unread > 0 && <Button variant="ghost" onClick={() => markAll()}>Segna lette</Button>}
       </div>
     </header>
   );
 }
 
-function TimeControl({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+function TimeControl({ label, onClick, disabled, title }: { label: string; onClick: () => void; disabled?: boolean; title?: string }) {
   return (
-    <Button variant="subtle" onClick={onClick} disabled={disabled}>+1 {label}</Button>
+    <span title={title}><Button variant="subtle" onClick={onClick} disabled={disabled}>+1 {label}</Button></span>
   );
 }

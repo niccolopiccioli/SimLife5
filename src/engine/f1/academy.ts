@@ -6,7 +6,7 @@ import { uid } from '@/lib/util/id';
 import { Rng } from '@/lib/util/rng';
 import { clamp } from '@/lib/util/math';
 import { emitNews } from '@/engine/common/news';
-import { NAME_POOLS } from '@/data/names';
+import { NAME_POOLS, pickFirstName, pickLastName } from '@/data/names';
 
 export interface AcademyDriver {
   id: string;
@@ -42,8 +42,8 @@ export function ensureAcademy(save: Save, rng: Rng): AcademyDriver[] {
     const pool = NAME_POOLS[nat] ?? NAME_POOLS.WORLD;
     list.push({
       id: uid('acd'),
-      firstName: rng.pick(pool.first),
-      lastName: rng.pick(pool.last),
+      firstName: pickFirstName(rng, pool),
+      lastName: pickLastName(rng, pool),
       nationality: nat,
       age: rng.int(17, 22),
       potential: rng.int(72, 92),

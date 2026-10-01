@@ -1,4 +1,6 @@
-import { NAME_POOLS } from '@/data/names';
+import { NAME_POOLS, pickFirstName, pickLastName } from '@/data/names';
+import { SOCCERWIKI_CLUBS, SOCCERWIKI_STADIUMS, type SoccerWikiClub } from './soccerwiki';
+import { REAL_SQUADS, type RealSquadPlayer } from './realSquads';
 import type {
   FootClub, FootPlayer, FootPosition, FootSkills, FootStaffMember,
   FootTactics, FootCompetition, FootLeagueStanding, FootMatchResult,
@@ -466,22 +468,49 @@ function renderTemplate(pattern: string, city: string): string {
   return pattern.replaceAll('{city}', city);
 }
 
+/** Map coarse real-squad roles (G/D/M/F, apps-ordered) to engine positions. */
+const REAL_D_SEQ: FootPosition[] = ['CB', 'CB', 'RB', 'LB', 'CB', 'RB', 'LB', 'CB'];
+const REAL_M_SEQ: FootPosition[] = ['CM', 'CDM', 'CM', 'CAM', 'CM', 'CDM', 'CAM', 'CM'];
+const REAL_F_SEQ: FootPosition[] = ['ST', 'LW', 'RW', 'ST', 'CF', 'LW', 'RW', 'ST'];
+
+function mapRealSquadPositions(real: RealSquadPlayer[], size: number): FootPosition[] {
+  let di = 0, mi = 0, fi = 0;
+  const out: FootPosition[] = real.slice(0, size).map(r => {
+    if (r.pos === 'G') return 'GK' as FootPosition;
+    if (r.pos === 'D') return REAL_D_SEQ[di++ % REAL_D_SEQ.length];
+    if (r.pos === 'M') return REAL_M_SEQ[mi++ % REAL_M_SEQ.length];
+    return REAL_F_SEQ[fi++ % REAL_F_SEQ.length];
+  });
+  const fallback = POS_BY_SIZE[size] ?? POS_BY_SIZE[10];
+  while (out.length < size) out.push(fallback[out.length] ?? 'CM');
+  return out;
+}
+
 function deriveLeagueShort(leagueName: string): string {
   const words = leagueName.split(/\s+/).filter(w => w.toLowerCase() !== 'de' && w.toLowerCase() !== 'la' && w.toLowerCase() !== 'liga' && w.toLowerCase() !== 'league');
   return words.slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('') || leagueName.slice(0, 2).toUpperCase();
 }
 
-/** Deterministic procedural club seeds for one division. */
-function seedDivision(rng: Rng, nation: NationLayout, tier: number, clubCount: number, cityOffset: number): ClubSeed[] {
+/** Deterministic procedural club seeds for one division.
+ *  Real-world SoccerWiki names fill the first slots; procedural patterns
+ *  cover whatever the real pool cannot. */
+function seedDivision(rng: Rng, nation: NationLayout, tier: number, clubCount: number, cityOffset: number, real: SoccerWikiClub[] = []): ClubSeed[] {
   const seeds: ClubSeed[] = [];
   const usedShorts = new Set<string>();
+  const usedNames = new Set<string>();
   const strength = nation.strength;
   const tierDrop = (tier - 1) * 13;
+  const stadPool = SOCCERWIKI_STADIUMS[nation.iso] ?? [];
   for (let i = 0; i < clubCount; i++) {
     const city = nation.cities[(i + cityOffset) % nation.cities.length];
+    const sw = real[i];
     const pattern = nation.clubPatterns[i % nation.clubPatterns.length];
-    const name = renderTemplate(pattern, city).replaceAll('Siviglia', 'Siviglia');
-    const baseShort = city.slice(0, 3).toUpperCase();
+    const name = sw && !usedNames.has(sw.name)
+      ? sw.name
+      : renderTemplate(pattern, city).replaceAll('Siviglia', 'Siviglia');
+    usedNames.add(name);
+    const wantedShort = sw ? sw.short.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) : '';
+    const baseShort = wantedShort || city.slice(0, 3).toUpperCase();
     let short = baseShort;
     let k = 1;
     while (usedShorts.has(short)) short = `${baseShort}${k++}`;
@@ -499,7 +528,7 @@ function seedDivision(rng: Rng, nation: NationLayout, tier: number, clubCount: n
         : clamp(Math.round(Math.pow(reputation / 60, 2.8) * 7_000_000 * rng.float(0.7, 1.2)), 600_000, 14_000_000);
     seeds.push({
       name, short, city: nation.cities[i % nation.cities.length] !== city ? city : city, color: nation.colors[i % nation.colors.length],
-      stadium: renderTemplate(nation.stadiumPatterns[i % nation.stadiumPatterns.length], city),
+      stadium: stadPool.length > 0 ? stadPool[(i + cityOffset) % stadPool.length] : renderTemplate(nation.stadiumPatterns[i % nation.stadiumPatterns.length], city),
       cap, reputation, budget, foundedYear: year,
     });
   }
@@ -508,6 +537,7 @@ function seedDivision(rng: Rng, nation: NationLayout, tier: number, clubCount: n
 
 function buildDivisionSpecs(rng: Rng): DivisionSpec[] {
   const specs: DivisionSpec[] = [];
+  const realTaken = new Map<string, number>();
   for (const nation of NATION_LAYOUTS) {
     const flagship = FLAGSHIP_SPECS.find(f => f.country === nation.iso);
     const maxTier = nation.category === 'major' || nation.category === 'flagship' ? 3 : 2;
@@ -525,7 +555,11 @@ function buildDivisionSpecs(rng: Rng): DivisionSpec[] {
       }
       const id = `${nation.iso}_d${tier}`;
       const clubCount = tier === 1 ? 16 : tier === 2 ? 14 : 12;
-      const seeds = seedDivision(rng, nation, tier, clubCount, (tier - 1) * 5);
+      const pool = SOCCERWIKI_CLUBS[nation.iso] ?? [];
+      const taken = realTaken.get(nation.iso) ?? 0;
+      const real = pool.slice(taken, taken + clubCount);
+      realTaken.set(nation.iso, taken + real.length);
+      const seeds = seedDivision(rng, nation, tier, clubCount, (tier - 1) * 5, real);
       specs.push({ id, name: leagueName, country: nation.iso, tier, category: nation.category, seeds });
     }
   }
@@ -629,8 +663,8 @@ export function generateFootballPlayer(opts: {
   const birth = randomBirthdate(rng, age, today);
   const region = pickRegion(country, rng);
   const pool = NAME_POOLS[region] ?? NAME_POOLS.WORLD;
-  const first = rng.pick(pool.first);
-  const last = rng.pick(pool.last);
+  const first = pickFirstName(rng, pool);
+  const last = pickLastName(rng, pool);
   const id = uid('fp');
   const potential = overall >= 88 ? rng.int(overall, 93) : age <= 21 ? clamp(overall + rng.int(4, 14), 50, 95) : age <= 25 ? clamp(overall + rng.int(0, 6), 50, 93) : age <= 30 ? overall : clamp(overall - rng.int(0, 3), 45, 90);
   const preferredFoot: 'R' | 'L' = rng.bool(0.78) ? 'R' : 'L';
@@ -661,8 +695,8 @@ function generateStaff(rng: Rng, country: string, count: number): FootStaffMembe
   const pool = NAME_POOLS[country] ?? NAME_POOLS.WORLD;
   return STAFF_ROLES.slice(0, count).map(role => {
     const id = uid('staff');
-    const first = rng.pick(pool.first);
-    const last = rng.pick(pool.last);
+    const first = pickFirstName(rng, pool);
+    const last = pickLastName(rng, pool);
     const age = rng.int(38, 64);
     return {
       id, kind: 'staff',
@@ -809,6 +843,19 @@ export function continentalQualifiers(d1Clubs: FootClub[], positionsByCountry?: 
  *  WORLD GENERATION
  *  ---------------------------------------------------------------------- */
 
+/** Same slug twice in a division (e.g. two "Cor…" in ARG D1) must not share an id. */
+function uniqueClubId(prefix: string, country: string, short: string, divId: string, used: Set<string>): string {
+  const base = stableId(prefix, country, short, divId);
+  let id = base;
+  let n = 2;
+  while (used.has(id)) {
+    id = `${base}_${n}`;
+    n += 1;
+  }
+  used.add(id);
+  return id;
+}
+
 export function generateFootballWorld(rng: Rng, today: string = DEFAULT_SEASON_START): {
   clubs: FootClub[];
   competitions: FootCompetition[];
@@ -820,15 +867,23 @@ export function generateFootballWorld(rng: Rng, today: string = DEFAULT_SEASON_S
   const freeAgents: FootPlayer[] = [];
   const youthPool: FootPlayer[] = [];
   const divisions = buildDivisionSpecs(rng);
+  const usedClubIds = new Set<string>();
 
   for (const div of divisions) {
     const leagueClubs: FootClub[] = [];
     for (const seed of div.seeds) {
       const size = squadSize(div.tier, div.category);
-      const positions = POS_BY_SIZE[size] ?? POS_BY_SIZE[10];
-      const players: FootPlayer[] = positions.map((pos, idx) =>
-        generateFootballPlayer({ position: pos, country: div.country, reputation: seed.reputation, tier: div.tier, slot: idx, rng, today }),
-      );
+      const template = POS_BY_SIZE[size] ?? POS_BY_SIZE[10];
+      const real = REAL_SQUADS[seed.name];
+      const positions = real ? mapRealSquadPositions(real, size) : template;
+      const players: FootPlayer[] = positions.map((pos, idx) => {
+        const p = generateFootballPlayer({ position: pos, country: div.country, reputation: seed.reputation, tier: div.tier, slot: idx, rng, today });
+        // Real names overwrite generated ones AFTER generation: the name
+        // draws above are discarded but keep the RNG stream aligned.
+        const rs = real?.[idx];
+        if (rs) { p.firstName = rs.first; p.lastName = rs.last; }
+        return p;
+      });
       // Star anchor for bigger clubs
       if (div.tier === 1 && seed.reputation >= 80 && players.length > 11) {
         const star = players[11];
@@ -853,8 +908,9 @@ export function generateFootballWorld(rng: Rng, today: string = DEFAULT_SEASON_S
       tactics.freeKickTakers = xi.slice(0, 3).map(p => p.id);
       tactics.cornerTakers = xi.slice(0, 2).map(p => p.id);
 
+      const clubId = uniqueClubId('club', div.country, seed.short, div.id, usedClubIds);
       const club: FootClub = {
-        id: stableId('club', div.country, seed.short, div.id),
+        id: clubId,
         name: seed.name, shortName: seed.short, city: seed.city, country: div.country,
         league: div.id, tier: div.tier, reputation: seed.reputation,
         budget: seed.budget, wageBudget: Math.round(seed.budget * 0.45),

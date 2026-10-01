@@ -13,17 +13,24 @@
   [data-sport='tennis'] { --acc: 242 193 78; --acc-deep: 199 150 40; }
 
   html, body, #root { height: 100%; }
-  html { scrollbar-gutter: stable; }
+  /* REGOLA BASE: nessuna pagina supera la viewport del browser.
+     Il documento non scorre mai — ogni pagina è alta max 100dvh
+     e gestisce lo scroll solo nei contenitori interni (overflow-y-auto). */
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  #root { height: 100dvh; overflow: hidden; }
+  html { font-size: 115%; }
+  html { scrollbar-gutter: auto; }
   body {
     @apply bg-bg text-ink antialiased;
     font-feature-settings: 'cv11', 'ss01';
     -webkit-tap-highlight-color: transparent;
   }
   ::selection { background: rgb(var(--acc) / 0.35); color: #fff; }
-  * { scrollbar-width: thin; scrollbar-color: #1e2739 transparent; }
-  *::-webkit-scrollbar { width: 10px; height: 10px; }
-  *::-webkit-scrollbar-thumb { background: #1e2739; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
-  *::-webkit-scrollbar-thumb:hover { background: #2a3650; }
+  * { scrollbar-width: none !important; -ms-overflow-style: none !important; scrollbar-color: transparent transparent; }
+  *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }
+  *::-webkit-scrollbar-thumb, *::-webkit-scrollbar-track { display: none !important; background: transparent !important; border: 0 !important; }
+  html, body { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+  html::-webkit-scrollbar, body::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
   h1, h2, h3, h4 { @apply text-ink; letter-spacing: -0.01em; }
 
   button, a, input, select, textarea {
@@ -56,7 +63,7 @@
   .btn-subtle { @apply btn bg-bg-elevated hover:bg-line/70 text-ink border border-line-soft; }
   .btn-danger { @apply btn bg-bad/15 hover:bg-bad/25 text-bad border border-bad/40; }
 
-  .chip { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em]; }
+  .chip { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[13px] font-bold uppercase tracking-[0.06em]; }
   .chip-soft { @apply chip bg-bg-elevated text-ink-muted border border-line; }
   .chip-brand { @apply chip bg-accent/15 text-accent border border-accent/30; }
   .chip-ok { @apply chip bg-ok/10 text-ok border border-ok/30; }
@@ -75,16 +82,72 @@
 
   .input { @apply w-full rounded-xl bg-bg-sunken border border-line px-4 py-3 text-sm text-ink placeholder:text-ink-dim focus:border-accent focus:ring-1 focus:ring-accent/40 transition-colors; }
   .label { @apply block text-xs font-medium text-ink-muted mb-1.5; }
-  .kbd { @apply rounded bg-bg-elevated border border-line px-1.5 py-0.5 text-[10px] font-mono text-ink-muted; }
+  .kbd { @apply rounded bg-bg-elevated border border-line px-1.5 py-0.5 text-[12px] font-mono text-ink-muted; }
 
   .tab { @apply px-3.5 py-2 text-sm font-medium rounded-lg whitespace-nowrap transition-colors duration-150; }
   .tab-active { @apply bg-accent/10 text-accent border border-accent/25; }
   .tab-idle { @apply text-ink-muted hover:text-ink hover:bg-bg-elevated/60 border border-transparent; }
 
+  /* Data tables: one visual language for every table in the app */
+  .tbl { @apply min-w-full text-sm border-separate border-spacing-0; }
+  .tbl thead th {
+    @apply text-left text-[12px] font-bold uppercase tracking-[0.12em] text-ink-dim px-3 py-1.5 border-b border-line whitespace-nowrap sticky top-0 z-10;
+    background: #0c101c;
+  }
+  .tbl thead th.tbl-num { @apply text-right; }
+  .tbl thead th.tbl-center { @apply text-center; }
+  .tbl tbody td { @apply px-3 py-1.5 border-b border-line-soft align-middle; }
+  .tbl tbody tr { @apply transition-colors duration-150; }
+  .tbl tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+  .tbl tbody tr.tbl-mine { background: rgb(var(--acc) / 0.09); }
+  .tbl tbody tr.tbl-mine:hover { background: rgb(var(--acc) / 0.14); }
+  .tbl tbody tr.tbl-mine td:first-child { box-shadow: inset 2px 0 0 rgb(var(--acc)); }
+  .tbl tbody tr:last-child td { border-bottom: 0; }
+  .tbl-num { @apply text-right tabular-nums font-medium; }
+  .tbl-center { @apply text-center tabular-nums; }
+
+  /* Season timeline rows (calendars, history) */
+  .tl-rail { @apply relative pl-0; }
+  .tl-node {
+    @apply relative flex items-center justify-center rounded-full border border-line bg-bg-card font-mono text-[12px] font-bold tabular-nums shrink-0;
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+  .tl-node-done { @apply border-ok/40 bg-ok/10 text-ok; }
+  .tl-node-now { @apply border-accent/60 bg-accent/15 text-accent; }
+  .tl-node-next { @apply border-gold/50 bg-gold/10 text-gold; }
+  .tl-connector {
+    position: absolute;
+    left: calc(0.95rem - 1px);
+    top: 1.9rem;
+    bottom: -0.25rem;
+    width: 2px;
+    background: linear-gradient(180deg, #1e2739, #151d2c);
+  }
+
+  /* Form / result chips W D L */
+  .form-chip { @apply inline-flex h-6 w-6 items-center justify-center rounded-md text-[12px] font-black tabular-nums border; }
+  .form-w { @apply bg-ok/15 text-ok border-ok/35; }
+  .form-d { @apply bg-white/10 text-slate-400 border-white/15; }
+  .form-l { @apply bg-bad/15 text-bad border-bad/35; }
+
+  /* Training focus cards */
+  .focus-card {
+    @apply relative rounded-xl border p-3 text-left transition-all duration-150 cursor-pointer select-none;
+    border-color: #1e2739;
+    background: #0b101b;
+  }
+  .focus-card:hover { @apply border-accent/40 bg-bg-elevated; }
+  .focus-card-on {
+    border-color: rgb(var(--acc) / 0.55);
+    background: rgb(var(--acc) / 0.1);
+    box-shadow: 0 0 0 1px rgb(var(--acc) / 0.25), 0 10px 24px -18px rgb(var(--acc) / 0.45);
+  }
+
   .stat-tile { @apply rounded-xl bg-bg-elevated border border-line-soft px-3 py-2; }
   .row-hover { @apply hover:bg-bg-elevated/60 transition-colors duration-150; }
 
-  .menu-item { @apply flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold text-ink-muted transition-all duration-150 cursor-pointer; }
+  .menu-item { @apply flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-[21px] font-semibold text-ink-muted transition-all duration-150 cursor-pointer; }
   .menu-item:hover { @apply bg-white/5 text-ink; }
   .menu-item-active {
     @apply text-accent;
@@ -95,16 +158,35 @@
     @apply text-accent;
     background-color: rgb(var(--acc) / 0.18);
   }
-  .menu-label { @apply px-2.5 pt-4 pb-1 text-[9px] font-bold uppercase tracking-[0.2em] text-ink-dim; }
-  .kicker { @apply text-[10px] font-bold uppercase tracking-[0.2em] text-ink-dim; }
+  .menu-label { @apply px-2.5 pt-4 pb-1 text-[12px] font-bold uppercase tracking-[0.18em] text-ink-dim; }
+  .kicker { @apply text-[12px] font-bold uppercase tracking-[0.2em] text-ink-dim; }
   .page-title { @apply display uppercase font-black tracking-wide; }
 }
 
 @layer utilities {
   .glass { backdrop-filter: blur(14px) saturate(180%); background: rgba(10, 13, 21, 0.72); border: 1px solid rgba(255, 255, 255, 0.06); }
   .text-gradient { background: linear-gradient(135deg, rgb(var(--acc)), rgb(var(--acc-deep))); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .no-scrollbar::-webkit-scrollbar { display: none; }
-  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+  .no-scrollbar { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+  /* Guscio pagina standard: max viewport, colonna flex, scroll solo in .page-scroll */
+  .page-shell { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+  .page-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+  /* Dossier scroll: hidden rail, smooth kinetic feel */
+  .dossier-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+    scroll-behavior: smooth;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+    scrollbar-gutter: auto;
+  }
+  .dossier-scroll::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+  .dossier-scroll::-webkit-scrollbar-thumb, .dossier-scroll::-webkit-scrollbar-track { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .dossier-scroll { scroll-behavior: auto; }
+  }
   .grid-pattern { background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px); background-size: 22px 22px; }
   .sport-glow { background: radial-gradient(1100px 420px at 12% -8%, rgb(var(--acc) / 0.08), transparent 60%); }
   .career-floor {
@@ -119,8 +201,50 @@
       repeating-linear-gradient(45deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 7px),
       repeating-linear-gradient(-45deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 7px);
   }
+
+  /* Game keyboard focus system (Rules 3–4, 9) */
+  .kb-focus {
+    outline: 2px solid rgb(var(--acc) / 0.95);
+    outline-offset: -1px;
+    box-shadow: 0 0 0 3px rgb(var(--acc) / 0.22), 0 0 18px -4px rgb(var(--acc) / 0.9);
+    transition: transform 0.12s ease, outline-color 0.12s ease, filter 0.12s ease;
+  }
+  .kb-focus-draw {
+    animation: kbDraw 0.16s ease-out;
+  }
+  @keyframes kbDraw {
+    from { transform: scale(1.04); }
+    to { transform: scale(1); }
+  }
+  .kb-dim { filter: saturate(0.55) brightness(0.72); opacity: 0.78; }
+  .kb-active { filter: none; opacity: 1; }
+
+  /* Responsive top chrome: shrink the fixed bars + page titles on short windows
+     so every screen fills the viewport without scrolling. */
+  @media (max-height: 880px) {
+    .app-nav .h-16 { height: 3.25rem; }
+    .app-nav { min-height: 3.25rem; }
+    .app-bar { padding-top: 0.1rem; padding-bottom: 0.1rem; }
+    .app-bar .session-clock { font-size: 19px; line-height: 1; }
+    main h1.display { font-size: 22px; line-height: 1.02; }
+  }
+
+  @media (max-height: 820px) {
+    .page-header { gap: 0.4rem 0.75rem; }
+    .page-header .ph-kicker { display: none; }
+    .page-header .ph-sub { display: none; }
+    .page-header .ph-title { font-size: 20px; line-height: 1; }
+    .page-header .ph-stat { min-width: 0; padding: 0.3rem 0.6rem; }
+    .page-header .ph-stat .text-\[11px\] { font-size: 10px; }
+    .page-header .ph-value { font-size: 15px; }
+    /* card compatte: sottotitoli nascosti su finestre basse */
+    .card header p { display: none; }
+    .card header { padding-top: 0.55rem; padding-bottom: 0.55rem; }
+    .input { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+  }
+
   .timing-row { @apply flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm; }
-  .timing-pos { @apply w-6 text-center text-[11px] font-black tabular-nums text-ink-dim; }
+  .timing-pos { @apply w-6 text-center text-[13px] font-black tabular-nums text-ink-dim; }
   .session-clock {
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.04em;
@@ -149,6 +273,29 @@
     to { opacity: 1; transform: translateY(0); }
   }
   .animate-rise { animation: rise-in 0.55s cubic-bezier(0.22, 0.7, 0.3, 1) both; }
+
+  @keyframes step-in-forward {
+    from { opacity: 0; transform: translateX(40px) scale(0.99); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes step-in-back {
+    from { opacity: 0; transform: translateX(-40px) scale(0.99); }
+    to { opacity: 1; transform: none; }
+  }
+  .animate-step-forward { animation: step-in-forward 0.65s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .animate-step-back { animation: step-in-back 0.65s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+  @keyframes step-card-in {
+    from { opacity: 0; transform: translateY(18px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  .animate-step-card { animation: step-card-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+
+  @keyframes carousel-drop-in {
+    from { opacity: 0; transform: translateY(-140px) scale(0.9); }
+    to { opacity: 1; transform: none; }
+  }
+  .animate-carousel-drop { animation: carousel-drop-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 
   @keyframes gp-desk-in {
     from { opacity: 0; transform: translateY(22px) scale(0.965); }
@@ -495,6 +642,10 @@
     .card-flash-red,
     .card-flash-yellow,
     .animate-rise,
+    .animate-step-forward,
+    .animate-step-back,
+    .animate-step-card,
+    .animate-carousel-drop,
     .gp-reveal,
     .gp-reveal-hud,
     .gp-reveal-track,

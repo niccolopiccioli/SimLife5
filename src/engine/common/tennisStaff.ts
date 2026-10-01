@@ -4,7 +4,7 @@
 import type { Save } from '@/types';
 import { uid } from '@/lib/util/id';
 import { Rng } from '@/lib/util/rng';
-import { NAME_POOLS } from '@/data/names';
+import { NAME_POOLS, pickFirstName, pickLastName } from '@/data/names';
 import { emitNews } from '@/engine/common/news';
 import { clamp } from '@/lib/util/math';
 
@@ -41,8 +41,8 @@ export function generateStaffCandidates(rng: Rng, n = 6): TennisStaffMember[] {
     const level = rng.int(1, 5);
     return {
       id: uid('tstf'),
-      firstName: rng.pick(pool.first),
-      lastName: rng.pick(pool.last),
+      firstName: pickFirstName(rng, pool),
+      lastName: pickLastName(rng, pool),
       role,
       level,
       wage: 40_000 + level * 35_000 + rng.int(0, 20_000),

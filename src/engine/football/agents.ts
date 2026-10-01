@@ -4,7 +4,7 @@
 import type { Save, FootPlayer } from '@/types';
 import { uid } from '@/lib/util/id';
 import { Rng } from '@/lib/util/rng';
-import { NAME_POOLS } from '@/data/names';
+import { NAME_POOLS, pickFirstName, pickLastName } from '@/data/names';
 import { clamp } from '@/lib/util/math';
 
 export interface AgentProfile {
@@ -57,7 +57,7 @@ export function ensureAgents(save: Save, rng: Rng): AgentProfile[] {
     const names = NAME_POOLS[nat] ?? NAME_POOLS.WORLD;
     return {
       id: uid('ag'),
-      name: `${rng.pick(names.first)} ${rng.pick(names.last)}`,
+      name: `${pickFirstName(rng, names)} ${pickLastName(rng, names)}`,
       nationality: nat,
       greed: rng.float(0.25, 0.85),
       influence: rng.int(40, 95),

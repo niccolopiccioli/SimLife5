@@ -227,6 +227,8 @@ export function stepLiveRace(
       const car = s.driver.carSpec!;
       // Fewer DNF under SC; crashes can trigger SC
       const dnfScale = underSC ? 0.25 : 1;
+      const style = s.driver.drivingStyle ?? 'balanced';
+      const styleCrash = style === 'aggressive' ? 1.35 : style === 'tyre_saver' ? 0.85 : 1;
       const mechDnfPerLap = (1 - car.reliability / 110) * 0.00045 * cfg.injuryFrequency * dnfScale;
       const crashDnfPerLap =
         ((100 - s.driver.skills.consistency) / 28000) *
@@ -234,6 +236,7 @@ export function stepLiveRace(
         (weather === 'heavy_rain' ? 2.1 : weather === 'wet' ? 1.35 : 1) *
         (s.settings.risk / 70) *
         cfg.injuryFrequency *
+        styleCrash *
         dnfScale;
 
       if (rng.bool(mechDnfPerLap)) {
@@ -282,6 +285,8 @@ export function stepLiveRace(
       const weatherMul = weather === 'wet' ? 1.06 : weather === 'heavy_rain' ? 1.16 : weather === 'light_rain' ? 1.03 : 1.0;
       const aggressionRiskPenalty = (s.settings.aggressiveness - 50) / 200;
       const degradation = tyreDegradation(s.tyre, s.stintLap, circuit, weather);
+      const stylePace = style === 'aggressive' ? -0.045 : style === 'tyre_saver' ? 0.035 : 0;
+      const styleWear = style === 'aggressive' ? s.stintLap * 0.012 : style === 'tyre_saver' ? -degradation * 0.18 : 0;
       const wetSuit = tyreSuitability(s.tyre, weather);
       const mid = Math.round((s.nextPit[0] + s.nextPit[1]) / 2 - s.nextPit[0]);
       // Free pit under SC (more likely)
@@ -293,7 +298,7 @@ export function stepLiveRace(
       const ersPush = (s.settings.ersMode - 50) / 100;
       const fuelErsDelta = -(fuelPush * 0.22 + ersPush * 0.16);
       const fuelErsWear = Math.max(0, fuelPush) * 0.06 + Math.max(0, ersPush) * 0.04;
-      let lapTime = (baseLap + degradation + wetSuit + aggressionRiskPenalty + fuelErsDelta + fuelErsWear + rng.normal(0, underSC ? 0.05 : 0.16)) * weatherMul * scMul;
+      let lapTime = (baseLap + degradation + styleWear + wetSuit + aggressionRiskPenalty + stylePace + fuelErsDelta + fuelErsWear + rng.normal(0, underSC ? 0.05 : 0.16)) * weatherMul * scMul;
       if (ersPush > 0.35 && rng.bool(0.004)) {
         lapTime += 0.35;
         session.events.push({
@@ -409,6 +414,7 @@ export function stepLiveRace(
         const risk =
           ((A.settings.risk + B.settings.risk) / 180) *
           ((200 - A.driver.skills.consistency - B.driver.skills.consistency) / 180) *
+          (A.driver.drivingStyle === 'aggressive' || B.driver.drivingStyle === 'aggressive' ? 1.2 : 1) *
           (circuit.overtaking < 35 ? 1.2 : 1);
         if (!rng.bool(Math.min(0.022, 0.006 * risk))) continue;
         const worse = A.driver.skills.consistency <= B.driver.skills.consistency ? A : B;

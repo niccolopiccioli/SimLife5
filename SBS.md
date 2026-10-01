@@ -240,6 +240,140 @@ Layout comune a tutti gli sport:
 
 ---
 
+## 4.5 PREVIEW — Centro di comando / menu macro (`/preview`)
+
+Una pagina **demo/navigazione** che mostra le 6 macro della carriera calcio —
+**Dashboard · Carriera · Partita · Mercato · Campionato · Mondo** — impacchettate
+in riquadri su un reticolo 2×2, divise in **3 pagine a piena schermata**. Il suo
+scopo è duplice: vetrina delle macro e navigazione rapida verso la carriera vera.
+
+### Come funziona il caricamento
+- Aprendo `/preview` il sistema cerca **l'ultima carriera di calcio** salvata
+  (lista salvataggi, sport `football`) e la carica al volo.
+- Se non esiste nessuna carriera di calcio compare il messaggio
+  «Nessuna carriera di calcio trovata. Creane una da "Nuova carriera".».
+- Durante il caricamento vedi «Caricamento carriera…».
+- I dati mostrati nei riquadri sono **reali**: vengono letti dal salvataggio
+  (classifica, prossima partita, mercato, notizie, sentiment tifosi, budget…).
+
+### Layout della pagina
+La pagina è **bloccata all'altezza del viewport**: niente scroll verticale,
+si cambia soltanto pagina. È divisa in 3 zone fisse:
+
+1. **Barra superiore** (sotto la navbar di sito): a sinistra il link **← Home**;
+   a destra avatar del club (o del giocatore), badge col nome della squadra
+   (`Inter`) e badge `Stagione 1 · 01 ago 2026`.
+2. **Intestazione di sezione**: kicker `Preview · Menu macro`, titolo
+   **«Centro di comando»** e sottotitolo «Tocca un riquadro per aprire la
+   sezione · muoviti con le frecce ← →».
+3. **Area principale**: il pager dei riquadri, che riempie tutta l'altezza
+   rimanente dello schermo.
+
+### Il reticolo 2×2
+Ogni pagina è una griglia di 2 colonne × 2 righe. **Un blocco vale il 50% della
+larghezza e il 50% dell'altezza** della pagina. I riquadri (tile) occupano uno
+o più blocchi:
+
+| Span | Dimensione |
+|---|---|
+| `1×1` | un quarto di schermo (50% × 50%) |
+| `1×2` | metà larghezza, tutta l'altezza (da cima a fondo) |
+| `2×1` | tutta la larghezza, metà altezza (da destra a sinistra) |
+| `2×2` | l'intera schermata |
+
+### Navigazione tra le pagine
+- **Frecce a schermo**: pulsanti circolari **‹** e **›** ai lati, centrati
+  verticalmente. La freccia è disabilitata (opacità ridotta) ai bordi: non puoi
+  andare prima della pagina 1 né oltre la pagina 3.
+- **Tastiera**: i tasti **←** e **→** cambiano pagina (esclusi mentre digiti in
+  un campo di testo).
+- **Puntini indicatore**: in basso al centro, 3 pallini — quello della pagina
+  corrente è allungato e nel colore accent. Cliccandoli salti alla pagina.
+- **Contatore** `1/3` accanto ai pallini con la pagina corrente.
+- La transizione tra le pagine è un'animazione orizzontale (~300 ms).
+
+### Pagina 1 — Dashboard (riquadro `2×2`, schermo intero)
+Struttura interna, dall'alto in basso:
+
+- **Header della card** (2 zone):
+  - **Sinistra**: avatar (persona per la modalità Giocatore, stemma per
+    l'Allenatore) + riga kicker `Dashboard` + **nome** + riga ruolo
+    (`INT · Serie A · Stagione 1`; per il giocatore es. `RW · Bundesliga`).
+  - **Destra**: due **pillole** con label + valore colorato:
+    - `Morale` (percentuale rosa; per il giocatore la tua morale) — verde ≥75,
+      ambra ≥55, rossa sotto.
+    - `Board` (fiducia dirigenza; per il giocatore `Forma`, con segno `+`).
+- **Griglia 4 statistiche** (box orizzontali compatti):
+  - Allenatore: **Punti · GF-GS · Board · Pos** (con `#`).
+  - Giocatore: **OVR · Gol · Pres · Voto medio**.
+- **Match bar** (in fondo, 3 zone):
+  - **Sinistra**: data + giorno (`01 AGO 2026 · SAB`) e sopra la competizione
+    (`Serie A`).
+  - **Centro**: `Casa vs AC Monza` (o `Trasferta vs …`).
+  - **Destra**: pulsante primario **▶ Match Day** — cliccandolo salti dritto al
+    Match Day della carriera (niente azione sulla dashboard).
+- In coda al riquadro il link `Apri la dashboard`.
+
+### Pagina 2 — Carriera · Partita · Mercato
+
+**Card Carriera** (`1×2`, metà larghezza, tutta l'altezza) — per l'Allenatore
+`Rosa & tattiche` (per il Giocatore `Carriera`):
+- **Top**: titolo + contatori rapidi `Titolari` / `Riserve`.
+- **Middle**: riquadro dati **Stipendio · Scadenza** (Giocatore) oppure
+  **Stipendi · Budget** (Allenatore) — es. `1.4 mln €/sett` e `165 mln €`.
+- **Bottom**: link rapido **▶ Apri rosa**.
+
+**Card Partita** (`1×1`, in alto a destra):
+- **Top**: badge di stato **IN CASA** (verde) / **IN TRASFERTA** (ambra).
+- **Middle**: `Casa vs AC Monza` + riga competizione e forma recente
+  (`Serie A · V V N`; se non hai ancora giocato: `nessuna gara giocata`).
+- **Bottom**: link rapido **▶ Vai al campo**.
+
+**Card Mercato** (`1×1`, in basso a destra):
+- **Top**: badge stato finestra **APERTO** (verde) / **CHIUSO** (rosso).
+- **Middle** (layout 2 colonne):
+  - `Offerte` — numero di offerte ricevute.
+  - `Budget` — budget trasferimenti (Allenatore) o `Clausola` (Giocatore).
+- **Bottom**: link rapido **▶ Vai al mercato**.
+
+### Pagina 3 — Campionato · Mondo (entrambe `2×1`, tutta larghezza)
+
+**Card Campionato** (in alto):
+- **Header**: nome lega (`Serie A`) + sottotitolo con le coppe attive
+  (`2 coppe attive · Power #1`, il ranking media nazionale).
+- **Tabella classifica** con colonne allineate:
+  `#` | `CLUB` | `PG` | `DR` | `PTS` — prime 4 squadre; la riga della tua
+  squadra è evidenziata nel colore accent.
+- **Footer**: link **▶ Vedi classifica**.
+
+**Card Mondo & Notizie** (in basso):
+- **Header**: titolo `Notizie & stampa` + sottotitolo sentiment
+  (`65% sentiment · Soddisfatti`).
+- **Body** (layout 2 colonne):
+  - **Sinistra (80%)**: tag/categoria della notizia principale (es. `Carriera`,
+    `Risultato`, `Giovanili`…) + il titolo della notizia.
+  - **Destra (20%)**: stato della stampa (`Stampa: In attesa` / `Stampa: —`).
+- **Footer**: link **▶ Esplora il mondo**.
+
+### Click sui riquadri
+Cliccando un riquadro apri la **macro corrispondente dentro la carriera vera**:
+il salvataggio diventa attivo e si naviga su `/career/:id?tab=<macro>`, con la
+sezione già aperta:
+- Dashboard → `?tab=dashboard`
+- Carriera → `?tab=team`
+- Partita → `?tab=play` (o **▶ Match Day** dalla pagina 1)
+- Mercato → `?tab=develop`
+- Campionato → `?tab=compete`
+- Mondo → `?tab=world`
+
+### Modalità Giocatore vs Allenatore
+Gli stessi riquadri si adattano alla modalità attiva della carriera:
+- Dashboard: statistiche OVR/Gol/Pres/Voto e pillole Morale/Forma del giocatore.
+- Carriera: dati del **contratto reale** (Stipendio settimanale, Scadenza).
+- Mercato: al posto del budget la **clausola di rilascio** del giocatore.
+
+---
+
 ## 5. DATABASE (`/database`)
 
 Browser globale del mondo di gioco, **senza carriera attiva**:

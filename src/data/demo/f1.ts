@@ -1,4 +1,4 @@
-import { NAME_POOLS } from '@/data/names';
+import { NAME_POOLS, pickFirstName, pickLastName } from '@/data/names';
 import type {
   F1Circuit, F1Driver, F1DriverSkills, F1Team, F1CarSpec, F1Facility,
   F1StaffMember, F1SeasonStats, KeyPlayer, BoardExpectations,
@@ -154,8 +154,8 @@ export function generateDriver(opts: { rng: Rng; teamRepu: number; age?: number;
   const age = opts.age ?? rng.int(20, 36);
   const region = opts.nationality ?? rng.pick(['GB','NL','DE','FR','ES','BR','AU','MC','IT','WORLD']);
   const pool = NAME_POOLS[region] ?? NAME_POOLS.WORLD;
-  const first = rng.pick(pool.first);
-  const last = rng.pick(pool.last);
+  const first = pickFirstName(rng, pool);
+  const last = pickLastName(rng, pool);
   const id = uid('dv');
   const skills = baseDriverSkills(rng, overall, age);
   const wage = Math.round(Math.pow(overall / 70, 3.2) * 4_500_000);
@@ -195,8 +195,8 @@ function buildStaff(rng: Rng, country: string): F1StaffMember[] {
   const roles: F1StaffMember['role'][] = ['chief_engineer','aero_head','race_engineer','strategist','mechanic_lead','pitcrew_lead'];
   return roles.map(role => {
     const id = uid('stf');
-    const first = rng.pick(pool.first);
-    const last = rng.pick(pool.last);
+    const first = pickFirstName(rng, pool);
+    const last = pickLastName(rng, pool);
     const age = rng.int(36, 62);
     return {
       id, firstName: first, lastName: last, nationality: country,

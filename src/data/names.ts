@@ -2,6 +2,8 @@
  * Realistic-ish name pools for procedural entity generation, grouped by region.
  * Used by demo DB generator and youth talent system.
  */
+import type { Rng } from '@/lib/util/rng';
+import { SOCCERWIKI_FIRST, SOCCERWIKI_LAST } from './demo/soccerwiki';
 
 export interface NamePool {
   first: string[];
@@ -118,3 +120,24 @@ export const NAME_POOLS: Record<string, NamePool> = {
 export const NATIONALITIES = [
   { iso: 'IT', region: 'IT' }, { iso: 'ES', region: 'ES' }, { iso: 'FR', region: 'FR' },
 ] as const;
+
+/** Share of names drawn from the real-world SoccerWiki pools (rest: regional flavor). */
+const REAL_NAME_RATE = 0.5;
+
+/* Each helper consumes exactly ONE rng draw — same as the rng.pick it
+ * replaces — so swapping in real names never shifts simulation streams. */
+export function pickFirstName(rng: Rng, pool: NamePool): string {
+  const r = rng.next();
+  if (r < REAL_NAME_RATE && SOCCERWIKI_FIRST.length > 0) {
+    return SOCCERWIKI_FIRST[Math.floor((r / REAL_NAME_RATE) * SOCCERWIKI_FIRST.length)];
+  }
+  return pool.first[Math.floor(r * pool.first.length)];
+}
+
+export function pickLastName(rng: Rng, pool: NamePool): string {
+  const r = rng.next();
+  if (r < REAL_NAME_RATE && SOCCERWIKI_LAST.length > 0) {
+    return SOCCERWIKI_LAST[Math.floor((r / REAL_NAME_RATE) * SOCCERWIKI_LAST.length)];
+  }
+  return pool.last[Math.floor(r * pool.last.length)];
+}

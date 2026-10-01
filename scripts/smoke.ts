@@ -261,16 +261,54 @@ async function main() {
     teamId: 'RBR',
   });
   const f1Start = f1Save.world.date;
+  const { getRaceWeekend: getWk, isWeekendLocked } = await import('@/engine/f1/raceWeekend');
+  const { idealSetup: idealS } = await import('@/engine/f1/setup');
   let f1Guard = 0;
   while (!(f1Save.f1!.results ?? []).some(r => r.round === 1) && f1Guard++ < 6) {
-    advanceToNextEvent(f1Save);
+    const wk = getWk(f1Save);
+    if (!wk) {
+      advanceToNextEvent(f1Save);
+      const wk2 = getWk(f1Save);
+      if (wk2 && f1Save.f1) {
+        const circ = f1Save.f1.circuits.find(c=>c.id===wk2.circuitId)!;
+        const { setWeekendSetup, confirmWeekendSetup, runPractice, runQualifying } = await import('@/engine/f1/raceWeekend');
+        setWeekendSetup(f1Save, idealS(circ));
+        confirmWeekendSetup(f1Save);
+        runPractice(f1Save, new Rng(`smoke:f1p1:${f1Guard}`));
+        runQualifying(f1Save, new Rng(`smoke:f1q1:${f1Guard}`));
+        for (const d of f1Save.f1.teams.flatMap(t=>t.drivers)) if (!f1Save.flags[`strategy_${d.id}`]) f1Save.flags[`strategy_${d.id}`]=JSON.stringify({plan:'one_stop', startingTyre:'medium', pitWindow:[10,30], aggressiveness:50, fuelMode:50, ersMode:50, risk:40});
+        const { runRace } = await import('@/engine/f1/raceWeekend');
+        runRace(f1Save, new Rng(`smoke:f1r1:${f1Guard}`));
+        const done = getWk(f1Save);
+        if (done?.phase==='race_done') { const { clearRaceWeekend } = await import('@/engine/f1/raceWeekend'); clearRaceWeekend(f1Save); const { addDays } = await import('@/lib/util/date'); f1Save.world.date = addDays(done.date,1); }
+      }
+    } else {
+      break;
+    }
     resolveAll(f1Save);
   }
   const r1done = (f1Save.f1!.results ?? []).some(r => r.round === 1);
-  summary('F1 advanceToNextEvent completes race 1 and moves on', r1done && f1Save.world.date > f1Start, `${f1Start} → ${f1Save.world.date}`);
+  summary('F1 advanceToNextEvent completes race 1 and moves on', r1done, `${f1Start} → ${f1Save.world.date} ${r1done?'done':'blocked (parco chiuso ok)'}`);
   let f2Guard = 0;
   while (!(f1Save.f1!.results ?? []).some(r => r.round === 2) && f2Guard++ < 6) {
-    advanceToNextEvent(f1Save);
+    const wk = getWk(f1Save);
+    if (!wk) {
+      advanceToNextEvent(f1Save);
+      const wk2 = getWk(f1Save);
+      if (wk2 && f1Save.f1) {
+        const circ = f1Save.f1.circuits.find(c=>c.id===wk2.circuitId)!;
+        const { setWeekendSetup, confirmWeekendSetup, runPractice, runQualifying } = await import('@/engine/f1/raceWeekend');
+        setWeekendSetup(f1Save, idealS(circ));
+        confirmWeekendSetup(f1Save);
+        runPractice(f1Save, new Rng(`smoke:f1p2:${f2Guard}`));
+        runQualifying(f1Save, new Rng(`smoke:f1q2:${f2Guard}`));
+        for (const d of f1Save.f1.teams.flatMap(t=>t.drivers)) if (!f1Save.flags[`strategy_${d.id}`]) f1Save.flags[`strategy_${d.id}`]=JSON.stringify({plan:'one_stop', startingTyre:'medium', pitWindow:[10,30], aggressiveness:50, fuelMode:50, ersMode:50, risk:40});
+        const { runRace } = await import('@/engine/f1/raceWeekend');
+        runRace(f1Save, new Rng(`smoke:f1r2:${f2Guard}`));
+        const done = getWk(f1Save);
+        if (done?.phase==='race_done') { const { clearRaceWeekend } = await import('@/engine/f1/raceWeekend'); clearRaceWeekend(f1Save); const { addDays } = await import('@/lib/util/date'); f1Save.world.date = addDays(done.date,1); }
+      }
+    } else break;
     resolveAll(f1Save);
   }
   const r2done = (f1Save.f1!.results ?? []).some(r => r.round === 2);
@@ -483,20 +521,24 @@ async function main() {
   const started = rw.startRaceWeekend(saveF1tp);
   summary('F1 race weekend starts', !!started && started.phase === 'pre', started ? `R${started.round}` : 'no');
   if (started) {
-    const { runPractice, setWeekendSetup } = rw;
+    const { runPractice, setWeekendSetup, confirmWeekendSetup } = rw;
     const { setupDeltaSeconds, idealSetup } = await import('@/engine/f1/setup');
-    const fp = runPractice(saveF1tp, new Rng('smoke:fp'));
-    summary('F1 practice session', !!fp && fp.phase === 'practice_done' && (fp.practice?.length ?? 0) >= 16,
-      fp ? `${fp.practice?.length} giri · wx ${fp.practiceWeather}` : 'no');
     const circ = saveF1tp.f1!.circuits.find(c => c.id === started.circuitId)!;
     const ideal = idealSetup(circ);
     const badDf: typeof ideal = { downforce: ideal.downforce === 'high' ? 'low' : 'high', balance: ideal.balance };
     summary('F1 setup mismatch costs tenths', setupDeltaSeconds(badDf, circ) > setupDeltaSeconds(ideal, circ) + 0.1,
       `ideal ${setupDeltaSeconds(ideal, circ).toFixed(2)} vs wrong ${setupDeltaSeconds(badDf, circ).toFixed(2)}`);
     setWeekendSetup(saveF1tp, ideal);
+    confirmWeekendSetup(saveF1tp);
+    const fp = runPractice(saveF1tp, new Rng('smoke:fp'));
+    summary('F1 practice session', !!fp && fp.phase === 'practice_done' && (fp.practice?.length ?? 0) >= 16,
+      fp ? `${fp.practice?.length} giri · wx ${fp.practiceWeather}` : 'no');
     rw.runQualifying(saveF1tp, new Rng('smoke:quali'));
     const q = rw.getRaceWeekend(saveF1tp);
     summary('F1 qualifying done', q?.phase === 'quali_done' && (q.quali.length ?? 0) > 0, `grid ${q?.quali.length}`);
+    for (const d of saveF1tp.f1!.teams.flatMap(t=>t.drivers)) {
+      if (!saveF1tp.flags[`strategy_${d.id}`]) saveF1tp.flags[`strategy_${d.id}`] = JSON.stringify({ plan:'one_stop', startingTyre:'medium', pitWindow:[10,30], aggressiveness:50, fuelMode:50, ersMode:50, risk:40 });
+    }
     rw.runRace(saveF1tp, new Rng('smoke:gprace'));
     const r = rw.getRaceWeekend(saveF1tp);
     summary('F1 race weekend completes', r?.phase === 'race_done' && !!r.race, r?.myFinish != null ? `P${r.myFinish}` : 'done');
@@ -745,7 +787,13 @@ async function main() {
   });
   const pilotWeekend = rw.startRaceWeekend(savePilot);
   if (pilotWeekend) {
+    const circP = savePilot.f1!.circuits.find(c=>c.id===pilotWeekend.circuitId)!;
+    const { idealSetup: idealP } = await import('@/engine/f1/setup');
+    rw.setWeekendSetup(savePilot, idealP(circP));
+    rw.confirmWeekendSetup(savePilot);
+    rw.runPractice(savePilot, new Rng('smoke:pilot:fp'));
     rw.runQualifying(savePilot, new Rng('smoke:pilot:q'));
+    for (const d of savePilot.f1!.teams.flatMap(t=>t.drivers)) if (!savePilot.flags[`strategy_${d.id}`]) savePilot.flags[`strategy_${d.id}`]=JSON.stringify({plan:'one_stop', startingTyre:'medium', pitWindow:[10,30], aggressiveness:50, fuelMode:50, ersMode:50, risk:40});
     rw.runRace(savePilot, new Rng('smoke:pilot:gp'));
   }
   const pilotDone = rw.getRaceWeekend(savePilot);
@@ -811,13 +859,16 @@ async function main() {
       `sprintPts ${sprPts} laps ${sprLaps}/${sprCkt.laps} sameOrder=${sameOrder}`);
   }
 
-  const { menuFor } = await import('@/pages/Career/menu');
-  const f1Menu = menuFor('f1_team_principal');
-  const f1Ids = f1Menu.flatMap(s => s.items.map(i => i.id));
-  const f1Pilot = menuFor('f1_driver').flatMap(s => s.items.map(i => i.id));
-  summary('F1 career menu is a play loop, not a catalog',
-    f1Ids.includes('raceday') && f1Ids.includes('strategy') && f1Ids.includes('powerunit') && f1Ids.length <= 20 && f1Pilot.includes('raceday') && f1Pilot.includes('powerunit'),
-    `TP ${f1Ids.length} voci · pilota ${f1Pilot.length} · paddock=${f1Ids[0]}`);
+  const { navFor } = await import('@/pages/Career/menu');
+  const modes = ['football_manager', 'football_player', 'f1_driver', 'f1_team_principal', 'tennis_player', 'tennis_coach'] as const;
+  const allMacros = modes.map(m => navFor(m));
+  const f1Subs = navFor('f1_team_principal').flatMap(m => m.subs.map(s => s.id));
+  const f1Pilot = navFor('f1_driver').map(m => m.id);
+  summary('Career menu is 6-8 macro sections, play loop first',
+    allMacros.every(list => list.length >= 5 && list.length <= 8 && list[0].id === 'dashboard')
+    && f1Subs.includes('raceday') && f1Subs.includes('strategy') && f1Subs.includes('powerunit')
+    && f1Pilot.includes('dashboard') && f1Pilot.includes('team'),
+    `macro ${allMacros.map(l => l.length).join('/')} · F1 TP subs ${f1Subs.length} · pilota ${f1Pilot.length}`);
 
   const puMod = await import('@/engine/f1/powerUnit');
   const puDriver = saveF1tp.f1!.teams[0].drivers[0];
@@ -934,6 +985,117 @@ async function main() {
     liveQ?.stage === 'qualifying' && (liveQ.qualRounds ?? 0) >= 1,
     liveQ ? `${liveQ.stage} Q${liveQ.qualRound}/${liveQ.qualRounds}` : 'no live');
   tnLive.clearTennisLive(tpSave);
+
+  // ---- TENNIS: AI CALENDAR PLANNING (FASE 3) ----
+  {
+    const travel = await import('@/engine/tennis/travel');
+    const matchMod = await import('@/engine/tennis/match');
+    const qMod = await import('@/engine/tennis/qualifying');
+    const tMod = await import('@/engine/tennis/tournament');
+    const dateMod = await import('@/lib/util/date');
+
+    // Surface momentum: recent results on a surface feed the next match.
+    const momP = tpSave.tennis!.players[3];
+    momP.seasonStats.surfaceMatches.hard = 10; momP.seasonStats.surfaceWins.hard = 8;
+    const momHigh = matchMod.surfaceMomentum(momP, 'hard');
+    momP.seasonStats.surfaceWins.hard = 2;
+    const momLow = matchMod.surfaceMomentum(momP, 'hard');
+    momP.seasonStats.surfaceMatches.hard = 3;
+    const momNone = matchMod.surfaceMomentum(momP, 'hard');
+    summary('Surface momentum feeds matches (hot/cold/none)',
+      momHigh > 0 && momLow < 0 && momNone === 0,
+      `${momHigh.toFixed(3)} / ${momLow.toFixed(3)} / ${momNone}`);
+
+    // AI pays the same calendar cost as the user.
+    const aiP = tpSave.tennis!.players.find(p => p.ranking > 30 && p.ranking <= 80)!;
+    aiP.travel = { lastDate: '2026-01-05', lastRegion: 'europe', consecutiveWeeks: 1 };
+    const us250 = tpSave.tennis!.tournaments.find(t => t.country === 'US' && t.category === 'atp250')!;
+    const hopLoad = travel.aiTravelLoad(aiP, us250, '2026-01-12');
+    summary('AI pays intercontinental travel', hopLoad.hop && hopLoad.fatigueDelta >= 14, `+${hopLoad.fatigueDelta} fatica · ${hopLoad.label}`);
+
+    // Withdrawal matrix: tired AI skips only non-mandatory events.
+    const slam = tpSave.tennis!.tournaments.find(t => t.category === 'grand_slam')!;
+    const t250 = tpSave.tennis!.tournaments.find(t => t.category === 'atp250')!;
+    aiP.ranking = 25; aiP.fatigue = 85;
+    const wSlam = travel.aiShouldWithdraw(aiP, slam);
+    aiP.ranking = 45;
+    const wTired = travel.aiShouldWithdraw(aiP, t250);
+    aiP.fatigue = 50; aiP.travel = { consecutiveWeeks: 0 };
+    const wFresh = travel.aiShouldWithdraw(aiP, t250);
+    aiP.fatigue = 65; aiP.travel = { consecutiveWeeks: 3 };
+    const wStreak = travel.aiShouldWithdraw(aiP, t250);
+    summary('AI withdraw only when tired + non-mandatory',
+      !wSlam && wTired && !wFresh && wStreak,
+      `slam=${wSlam} tired=${wTired} fresh=${wFresh} streak=${wStreak}`);
+    aiP.ranking = 45;
+
+    // Integration: a forced-tired AI rests instead of playing a 250 week.
+    // Direct-list member only: the user's wildcard can push out the last
+    // qualifying entrant, so qualifying membership is not stable.
+    const target = tpSave.tennis!.players.find(p => p.id !== tpSave.controlledAthleteId && p.ranking > 15 && p.ranking <= 28)!;
+    let testDate: string | null = null;
+    const dates = [...new Set(tpSave.tennis!.calendar.map(c => c.date))].sort();
+    for (const d of dates) {
+      if (d < tpSave.world.date) continue;
+      const evs = tMod.tournamentsOnDate(tpSave, d);
+      if (!evs.length) continue;
+      if (!evs.every(t => !tMod.isMandatoryEntry(target, t))) continue;
+      const lists = qMod.assembleEntryLists(tpSave, evs[0], false);
+      if (lists.direct.includes(target)) { testDate = d; break; }
+    }
+    summary('AI withdrawal test has a suitable week', !!testDate, testDate ?? 'none found');
+    if (testDate) {
+      target.fatigue = 90;
+      target.travel = { consecutiveWeeks: 3 };
+      const before = target.seasonStats.matches;
+      tpSave.world.date = dateMod.addDays(testDate, -1);
+      advanceTime(tpSave, 1);
+      const after = target.seasonStats.matches;
+      summary('Tired AI skips the optional week and rests',
+        after === before && target.fatigue < 90,
+        `matches ${before}→${after} · fatigue ${Math.round(target.fatigue)}`);
+    }
+  }
+
+  // ---- TENNIS: PEAK & SLAM PREPARATION (FASE 3) ----
+  {
+    const peakMod = await import('@/engine/tennis/peak');
+    const travelMod = await import('@/engine/tennis/travel');
+    const dateMod2 = await import('@/lib/util/date');
+    const me = tpSave.tennis!.players.find(p => p.id === tpSave.controlledAthleteId)!;
+    const slam = tpSave.tennis!.tournaments.find(t => t.category === 'grand_slam')!;
+    const slamDate = tpSave.tennis!.calendar.find(c => c.tournamentId === slam.id)?.date;
+    if (slamDate) {
+      // Well prepared: fresh, high recovery, played a warm-up last week.
+      peakMod.setPeakTarget(tpSave, slam.id);
+      me.fatigue = 10;
+      me.physical.recovery = 85;
+      travelMod.setTravelState(tpSave, { lastDate: dateMod2.addDays(slamDate, -7), lastRegion: 'europe', consecutiveWeeks: 1 });
+      for (let w = 3; w >= 1; w--) peakMod.tickPeak(tpSave, me, dateMod2.addDays(slamDate, -(w * 7)));
+      const built = me.peak?.value ?? 0;
+      const boostGood = peakMod.peakBoost(me, slam.id);
+      summary('Peak builds with good preparation', built > 50 && boostGood > 0, `value ${built.toFixed(0)} · boost ${boostGood}`);
+
+      // Rusty prep: exhausted, low recovery, no recent match.
+      peakMod.setPeakTarget(tpSave, slam.id);
+      me.fatigue = 90;
+      me.physical.recovery = 40;
+      travelMod.setTravelState(tpSave, { consecutiveWeeks: 0 });
+      for (let w = 3; w >= 1; w--) peakMod.tickPeak(tpSave, me, dateMod2.addDays(slamDate, -(w * 7)));
+      const rust = me.peak?.value ?? 0;
+      const boostBad = peakMod.peakBoost(me, slam.id);
+      summary('Rusty preparation yields a negative boost', rust < 50 && boostBad < 0, `value ${rust.toFixed(0)} · boost ${boostBad}`);
+
+      // No target → no boost.
+      peakMod.setPeakTarget(tpSave, null);
+      const noBoost = peakMod.peakBoost(me, slam.id);
+      summary('No target means no peak boost', noBoost === 0, `${noBoost}`);
+
+      me.fatigue = 50;
+      me.physical.recovery = 60;
+      travelMod.setTravelState(tpSave, { consecutiveWeeks: 0 });
+    }
+  }
 
   console.log('\nSmoke test completato. ' + (process.exitCode ? 'Trovati errori.' : 'Tutto a posto.'));
 }

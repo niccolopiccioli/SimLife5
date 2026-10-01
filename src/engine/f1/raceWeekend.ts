@@ -49,6 +49,8 @@ export interface RaceWeekendState {
   commentary: string[];
   myGrid?: number;
   myFinish?: number;
+  /** True once the player has explicitly confirmed setup for this weekend (parco chiuso). */
+  setupConfirmed?: boolean;
 }
 
 const FLAG = 'f1_weekend_json';
@@ -59,6 +61,43 @@ export function getRaceWeekend(save: Save): RaceWeekendState | null {
     if (typeof raw === 'string') return JSON.parse(raw);
   } catch { /* ignore */ }
   return null;
+}
+
+export function isWeekendActive(save: Save): boolean {
+  return getRaceWeekend(save) !== null;
+}
+
+export function isWeekendLocked(save: Save): boolean {
+  return isWeekendActive(save);
+}
+
+export function isRacingLocked(save: Save): boolean {
+  const w = getRaceWeekend(save);
+  return !!w && w.phase === 'racing';
+}
+
+function managedDriverIds(save: Save): string[] {
+  if (!save.f1) return [];
+  if (save.mode === 'f1_team_principal' && save.teamId) {
+    return save.f1.teams.find(t => t.id === save.teamId)?.drivers.map(d => d.id) ?? [];
+  }
+  if (save.controlledAthleteId) return [save.controlledAthleteId];
+  return [];
+}
+
+export function hasRaceStrategy(save: Save): boolean {
+  const ids = managedDriverIds(save);
+  if (ids.length === 0) return false;
+  return ids.every(id => {
+    const raw = save.flags[`strategy_${id}`] ?? save.flags.strategy;
+    if (typeof raw !== 'string') return false;
+    try {
+      const o = JSON.parse(raw) as Partial<F1RaceStrategy>;
+      return !!o.plan && !!o.startingTyre;
+    } catch {
+      return false;
+    }
+  });
 }
 
 export function setRaceWeekend(save: Save, s: RaceWeekendState | null): void {
@@ -153,6 +192,7 @@ export function startRaceWeekend(save: Save): RaceWeekendState | null {
     isSprintWeekend: !!next.sprint,
     setup: getPersistedSetup(save) ?? defaultSetup(),
     recommendedSetup: idealSetup(circuit),
+    setupConfirmed: false,
     commentary: [
       next.sprint
         ? `Weekend Sprint a ${circuit.name}. Prove, qualifiche, Sprint, poi il GP.`
@@ -175,8 +215,19 @@ export function setWeekendSetup(save: Save, setup: F1CarSetup): RaceWeekendState
   const live = getRaceWeekend(save);
   if (!live || (live.phase !== 'pre' && live.phase !== 'practice_done')) return null;
   live.setup = setup;
+  live.setupConfirmed = true;
   persistSetup(save, setup);
-  live.commentary.push(`Setup: carico ${setup.downforce}, bilanciamento ${setup.balance}.`);
+  live.commentary.push(`Setup confermato: carico ${setup.downforce}, bilanciamento ${setup.balance}.`);
+  setRaceWeekend(save, live);
+  return live;
+}
+
+export function confirmWeekendSetup(save: Save): RaceWeekendState | null {
+  const live = getRaceWeekend(save);
+  if (!live || live.phase !== 'pre') return null;
+  if (!live.setup) live.setup = getPersistedSetup(save) ?? defaultSetup();
+  live.setupConfirmed = true;
+  live.commentary.push(`Setup confermato per le prove.`);
   setRaceWeekend(save, live);
   return live;
 }
@@ -184,6 +235,7 @@ export function setWeekendSetup(save: Save, setup: F1CarSetup): RaceWeekendState
 export function runPractice(save: Save, rng: Rng): RaceWeekendState | null {
   const live = getRaceWeekend(save);
   if (!live || live.phase !== 'pre' || !save.f1) return null;
+  if (!live.setupConfirmed) return null;
   const circuit = save.f1.circuits.find(c => c.id === live.circuitId);
   if (!circuit) return null;
   const wx = rollWeather(rng, circuit);
@@ -292,11 +344,12 @@ export function runSprint(save: Save, rng: Rng): RaceWeekendState | null {
   return live;
 }
 
-/** Begin progressive race (formation lap → step by lap). */
+/** Begin progressive race (formation lap → step by lap). Requires race strategy confirmed. */
 export function startLiveRace(save: Save, rng: Rng): RaceWeekendState | null {
   const live = getRaceWeekend(save);
   const ready = live && (live.phase === 'quali_done' || live.phase === 'sprint_done');
   if (!live || !ready || !save.f1) return null;
+  if (!hasRaceStrategy(save)) return null;
   if (live.isSprintWeekend && live.phase === 'quali_done') {
     runSprint(save, rng);
     return startLiveRace(save, rng);
@@ -458,7 +511,7 @@ export function buildWeekendRecap(save: Save, w: RaceWeekendState): F1WeekendRec
   const circuit = save.f1.circuits.find(c => c.id === w.circuitId);
   if (!circuit) return null;
   const drivers = save.f1.teams.flatMap(t => t.drivers.map(d => ({ d, team: t })));
-  const code = (last: string) => last.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || '???';
+  const code = (d: { code?: string; lastName: string }) => d.code ?? (d.lastName.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || '???');
   const find = (id: string) => drivers.find(x => x.d.id === id);
   const poleQ = w.quali.find(q => q.gridPos === 1);
   const poleD = poleQ ? find(poleQ.driverId) : undefined;
@@ -468,7 +521,7 @@ export function buildWeekendRecap(save: Save, w: RaceWeekendState): F1WeekendRec
     return {
       pos: f.pos,
       name: hit ? `${hit.d.firstName} ${hit.d.lastName}` : '?',
-      code: hit ? code(hit.d.lastName) : '???',
+      code: hit ? code(hit.d) : '???',
       color: hit?.team.color ?? '#888',
       points: f.points,
       team: hit?.team.shortName ?? '',
@@ -491,7 +544,7 @@ export function buildWeekendRecap(save: Save, w: RaceWeekendState): F1WeekendRec
     laps: circuit.laps,
     pole: poleD && poleQ ? {
       name: `${poleD.d.firstName} ${poleD.d.lastName}`,
-      code: code(poleD.d.lastName),
+      code: code(poleD.d),
       time: poleQ.bestLap,
       color: poleD.team.color,
     } : undefined,

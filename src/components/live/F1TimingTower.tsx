@@ -17,7 +17,7 @@ export const TYRE_SWATCH: Record<TyreCompound, { bg: string; fg: string; letter:
 export function TyrePip({ compound, age, size = 'sm' }: { compound?: string; age?: number; size?: 'sm' | 'md' }) {
   const key = (compound ?? '').toLowerCase() as TyreCompound;
   const sw = TYRE_SWATCH[key] ?? { bg: '#64748b', fg: '#fff', letter: (compound?.[0] ?? '?').toUpperCase() };
-  const dim = size === 'md' ? 'h-5 w-5 text-[10px]' : 'h-4 w-4 text-[9px]';
+  const dim = size === 'md' ? 'h-5 w-5 text-[12px]' : 'h-4 w-4 text-[10px]';
   return (
     <span
       className={clsx('inline-flex items-center justify-center rounded-full font-black shrink-0', dim)}
@@ -33,6 +33,7 @@ export interface TowerRow {
   id: string;
   pos: number;
   lastName: string;
+  code?: string;
   color: string;
   gap?: number;
   interval?: number;
@@ -62,7 +63,7 @@ export function F1TimingTower({
   return (
     <div className="f1-tower">
       {title && (
-        <div className="px-3 py-2 border-b border-white/8 text-[10px] font-black uppercase tracking-[0.18em] text-white/35">
+        <div className="px-3 py-2 border-b border-white/8 text-[12px] font-black uppercase tracking-[0.18em] text-white/35">
           {title}
         </div>
       )}
@@ -90,14 +91,14 @@ export function F1TimingTower({
               )}
             >
               <span className="f1-tower-stripe" style={{ background: row.color }} />
-              <span className={clsx('w-6 text-center text-[11px] font-black tabular-nums', medal)}>{row.pos}</span>
-              <span className={clsx('flex-1 truncate font-black tracking-wide text-[12px]', mine ? 'text-white' : 'text-slate-100')}>
-                {driverCode(row.lastName)}
+              <span className={clsx('w-6 text-center text-[13px] font-black tabular-nums', medal)}>{row.pos}</span>
+              <span className={clsx('flex-1 truncate font-black tracking-wide text-[14px]', mine ? 'text-white' : 'text-slate-100')}>
+                {row.code ?? driverCode(row.lastName)}
               </span>
               {!dnf && row.tyre && <TyrePip compound={row.tyre} age={row.tyreAge} />}
-              {!dnf && (row.posDelta ?? 0) > 0 && <span className="text-emerald-400 text-[10px] font-black">↑{row.posDelta}</span>}
-              {!dnf && (row.posDelta ?? 0) < 0 && <span className="text-rose-400 text-[10px] font-black">↓{Math.abs(row.posDelta!)}</span>}
-              <span className="w-[4.4rem] text-right tabular-nums text-[11px] font-semibold text-white/55">
+              {!dnf && (row.posDelta ?? 0) > 0 && <span className="text-emerald-400 text-[12px] font-black">↑{row.posDelta}</span>}
+              {!dnf && (row.posDelta ?? 0) < 0 && <span className="text-rose-400 text-[12px] font-black">↓{Math.abs(row.posDelta!)}</span>}
+              <span className="w-[4.4rem] text-right tabular-nums text-[13px] font-semibold text-white/55">
                 {mode === 'result' && row.points != null && !dnf ? `${row.points} pt` : gap}
               </span>
             </li>
@@ -112,12 +113,12 @@ export function F1QualiSheet({
   rows,
   poleId,
 }: {
-  rows: { id: string; pos: number; lastName: string; color: string; q1: number; q2: number; q3: number; isMine?: boolean }[];
+  rows: { id: string; pos: number; lastName: string; code?: string; color: string; q1: number; q2: number; q3: number; isMine?: boolean }[];
   poleId?: string;
 }) {
   return (
     <div className="f1-tower">
-      <div className="grid grid-cols-[1.4rem_2.6rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-1 px-2 py-2 text-[9px] font-black uppercase tracking-[0.12em] text-white/30 border-b border-white/8">
+      <div className="grid grid-cols-[1.4rem_2.6rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-1 px-2 py-2 text-[10px] font-black uppercase tracking-[0.12em] text-white/30 border-b border-white/8">
         <span>P</span>
         <span>Pil</span>
         <span className="text-right">Q1</span>
@@ -133,27 +134,27 @@ export function F1QualiSheet({
             <li
               key={row.id}
               className={clsx(
-                'grid grid-cols-[1.4rem_2.6rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-1 items-center px-2 py-1.5 text-[12px] border-b border-white/5 last:border-0',
+                'grid grid-cols-[1.4rem_2.6rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-1 items-center px-2 py-1.5 text-[14px] border-b border-white/5 last:border-0',
                 row.isMine && 'bg-[rgb(var(--acc)/0.12)]',
                 pole && 'bg-amber-400/8',
               )}
             >
               <span className="flex items-center min-w-0">
                 <span className="f1-tower-stripe" style={{ background: row.color }} />
-                <span className={clsx('flex-1 text-center text-[11px] font-black tabular-nums', pole ? 'text-amber-300' : 'text-white/40')}>
+                <span className={clsx('flex-1 text-center text-[13px] font-black tabular-nums', pole ? 'text-amber-300' : 'text-white/40')}>
                   {row.pos}
                 </span>
               </span>
               <span className={clsx('font-black tracking-wide', row.isMine ? 'text-white' : 'text-slate-100')}>
-                {driverCode(row.lastName)}
+                {row.code ?? driverCode(row.lastName)}
               </span>
-              <span className={clsx('text-right tabular-nums text-[10px]', outQ2 ? 'text-white/25' : 'text-white/70')}>
+              <span className={clsx('text-right tabular-nums text-[12px]', outQ2 ? 'text-white/25' : 'text-white/70')}>
                 {formatLapTime(row.q1)}
               </span>
-              <span className={clsx('text-right tabular-nums text-[10px]', outQ3 && row.q2 <= 0 ? 'text-white/20' : 'text-white/70')}>
+              <span className={clsx('text-right tabular-nums text-[12px]', outQ3 && row.q2 <= 0 ? 'text-white/20' : 'text-white/70')}>
                 {row.q2 > 0 ? formatLapTime(row.q2) : '—'}
               </span>
-              <span className={clsx('text-right tabular-nums text-[10px] font-semibold', pole ? 'text-amber-200' : 'text-white/80')}>
+              <span className={clsx('text-right tabular-nums text-[12px] font-semibold', pole ? 'text-amber-200' : 'text-white/80')}>
                 {row.q3 > 0 ? formatLapTime(row.q3) : '—'}
               </span>
             </li>
@@ -204,7 +205,7 @@ export function F1RadioTicker({
           <li
             key={`${i}-${line.text.slice(0, 20)}`}
             className={clsx(
-              'text-[12px] leading-snug',
+              'text-[14px] leading-snug',
               i === last.length - 1 && 'text-white font-semibold',
               i !== last.length - 1 && (
                 line.tone === 'warn' ? 'text-yellow-200/80'
@@ -258,9 +259,9 @@ export function F1SessionProgram({
             <div className={clsx('text-sm font-black uppercase tracking-wide', s.state === 'now' ? 'text-white' : 'text-white/60')}>
               {s.label}
             </div>
-            {s.detail && <div className="text-[11px] text-white/35">{s.detail}</div>}
+            {s.detail && <div className="text-[13px] text-white/35">{s.detail}</div>}
           </div>
-          {s.state === 'now' && <span className="text-[9px] font-black tracking-[0.16em] text-accent">ORA</span>}
+          {s.state === 'now' && <span className="text-[10px] font-black tracking-[0.16em] text-accent">ORA</span>}
         </li>
       ))}
     </ol>

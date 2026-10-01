@@ -43,7 +43,7 @@ const COUNTRIES: Record<string, string> = {
   TR: 'Turchia', SA: 'Arabia Saudita', AE: 'Emirati Arabi', QA: 'Qatar', ZA: 'Sudafrica',
   CH: 'Svizzera', AT: 'Austria', MC: 'Monaco', HU: 'Ungheria', RS: 'Serbia', RO: 'Romania',
   SG: 'Singapore', MY: 'Malesia', TH: 'Thailandia', NZ: 'Nuova Zelanda', IL: 'Israele',
-  BH: 'Bahrain', AZ: 'Azerbaigian',
+  BH: 'Bahrain', AZ: 'Azerbaigian', PE: 'Perù',
   HK: 'Hong Kong', MA: 'Marocco', HR: 'Croazia', KZ: 'Kazakistan',
   XX: 'Internazionale', EU: 'Europa',
 };

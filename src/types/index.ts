@@ -199,6 +199,10 @@ export interface FootPlayer extends Identity, Physicality, FormState {
   position: FootPosition;
   altPositions: FootPosition[];
   preferredFoot: Foot;
+  /** Piede debole 1..5 — scala la finalizzazione in match.ts */
+  weakFoot?: number;
+  /** Nome sulla maglia scelto in creazione carriera */
+  shirtName?: string;
   overall: number;
   potential: number;
   skills: FootSkills;
@@ -416,9 +420,15 @@ export interface F1Facility {
   upgradeCost: number;
 }
 
+export type F1DrivingStyle = 'aggressive' | 'balanced' | 'tyre_saver';
+
 export interface F1Driver extends Identity, Physicality, FormState {
   kind: 'f1_driver';
   number: number;
+  /** Sigla 3 lettere scelta in creazione (default: prime 3 del cognome) */
+  code?: string;
+  /** Stile di guida scelto in creazione — degrado gomme e rischio in race.ts */
+  drivingStyle?: F1DrivingStyle;
   helmetColor: string;
   reputation: number;
   skills: F1DriverSkills;
@@ -581,6 +591,8 @@ export interface TennisPlayer extends Identity, Physicality, FormState {
   height: number; // cm
   dominantHand: Foot;
   backhand: 'one' | 'two';
+  /** Soprannome scelto in creazione carriera */
+  nickname?: string;
   style: TennisStyle;
   technical: TennisTechnical;
   physical: TennisPhysical;
@@ -597,6 +609,17 @@ export interface TennisPlayer extends Identity, Physicality, FormState {
   slams: number;
   injured: Injury[];
   pointsToDefend: Record<string, number>; // tournamentId -> pts expiring within 52 weeks
+  /** Calendar load state for AI scheduling (user state lives in flags.tennis_travel_json). */
+  travel?: {
+    lastDate?: string;
+    lastRegion?: string;
+    consecutiveWeeks?: number;
+    restedWeeks?: number;
+  };
+  peak?: {
+    targetId: string;
+    value: number; // 0..100 form peak toward the target event
+  };
   seasonStats: TennisSeasonStats;
   careerStats: TennisSeasonStats;
   history: { season: number; titles: number; slams: number; yearEndRank: number }[];

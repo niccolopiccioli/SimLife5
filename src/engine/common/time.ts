@@ -5,12 +5,16 @@ import { stepFootballDays, endFootballSeason, nextFixtureDate, isSeasonEndNear, 
 import { stepF1Days, endF1Season, nextRaceDate, isF1SeasonEnd } from '@/engine/f1/calendar';
 import {
   getRaceWeekend, completeRaceWeekend, buildWeekendRecap, clearRaceWeekend, findNextRace,
+  isWeekendLocked, startRaceWeekend,
 } from '@/engine/f1/raceWeekend';
+import { officialGpName } from '@/engine/f1/gpNames';
 import { simulateTournament, endTennisSeason, nextTournamentDate, isTennisSeasonEnd, tournamentsOnDate, pickUserTournament, applySkipPressure } from '@/engine/tennis/tournament';
-import { applyTravel } from '@/engine/tennis/travel';
+import { applyTravel, applyAiTravel, aiShouldWithdraw } from '@/engine/tennis/travel';
+import { tickPeak, applyPeakFor } from '@/engine/tennis/peak';
+import { emitNews } from '@/engine/common/news';
 import { ensureAtpCalendar, categoryRank } from '@/data/demo/tennis';
 import {
-  assembleEntryLists, ensureTourDepth, runQualifying, setUserQualCampaign, userWantsToPlay,
+  assembleEntryLists, ensureTourDepth, runQualifying, setUserQualCampaign, userWantsToPlay, controlledTennisPlayer,
 } from '@/engine/tennis/qualifying';
 import { runWorldAiSeasonEnd, tickWorldWeekly } from '@/engine/common/worldAi';
 import { processMonthlyEconomy } from '@/engine/common/economy';
@@ -54,6 +58,12 @@ export interface AdvanceOutcome {
  */
 export function advanceTime(save: Save, days: number, opts?: { onDecisionBlock?: () => void }): AdvanceOutcome {
   const out: AdvanceOutcome = { days, headlines: [] };
+  if (save.sport === 'f1' && isWeekendLocked(save)) {
+    const w = getRaceWeekend(save)!;
+    const circuit = save.f1?.circuits.find(c => c.id === w.circuitId);
+    const name = circuit ? officialGpName(circuit) : `Round ${w.round}`;
+    return { days: 0, headlines: [`🏁 Weekend in corso: ${name} — chiudi il weekend in Race Weekend prima di avanzare nel tempo.`] };
+  }
   if (days <= 0 && !opts) return out;
 
   ensureRivalries(save, new Rng(`${save.id}:riv`));
@@ -167,6 +177,17 @@ function advanceF1Event(save: Save): AdvanceOutcome {
   const open = getRaceWeekend(save);
   const upcoming = findNextRace(save);
 
+  if (open) {
+    const circuit = save.f1?.circuits.find(c => c.id === open.circuitId);
+    const name = circuit ? officialGpName(circuit) : `Round ${open.round}`;
+    const phaseLabel = open.phase === 'racing' ? 'Gara in corso — guarda la diretta' : open.phase === 'pre' ? 'Prove in attesa: conferma setup' : open.phase === 'practice_done' ? 'Qualifiche in attesa' : open.phase === 'quali_done' || open.phase === 'sprint_done' ? 'Gara in attesa: conferma strategia' : 'Weekend in chiusura';
+    return {
+      days: 0,
+      headlines: [`🏁 Weekend in corso: ${name} — ${phaseLabel}. Apri Race Weekend per continuare.`],
+      reachedEventDate: open.date,
+    };
+  }
+
   if (!open && upcoming && save.world.date < upcoming.date) {
     const days = diffDays(save.world.date, upcoming.date);
     const r = advanceTime(save, Math.max(1, days));
@@ -175,9 +196,13 @@ function advanceF1Event(save: Save): AdvanceOutcome {
   }
 
   if (!open && upcoming && save.world.date >= upcoming.date) {
-    completeRaceWeekend(save, rng);
-  } else if (open && open.phase !== 'race_done') {
-    completeRaceWeekend(save, rng);
+    startRaceWeekend(save);
+    const w2 = getRaceWeekend(save);
+    return {
+      days: 0,
+      headlines: [`🏁 Weekend pronto: ${officialGpName(save.f1!.circuits.find(c => c.id === upcoming.circuitId)!)} — apri Race Weekend per iniziare prove e qualifiche.`],
+      reachedEventDate: w2?.date ?? upcoming.date,
+    };
   }
 
   const done = getRaceWeekend(save);
@@ -220,6 +245,28 @@ export function simulateSeason(save: Save): AdvanceOutcome {
   let outcome: AdvanceOutcome = { days: 0, headlines: [] };
   let guard = 0;
   while (guard++ < 200) {
+    // If F1 weekend is open, auto-complete it for season sim (season sim is intentional skip)
+    if (save.sport === 'f1' && getRaceWeekend(save)) {
+      const rng = new Rng(`${save.id}:seasonF1:${save.world.dayIndex}:${guard}`);
+      completeRaceWeekend(save, rng);
+      const done = getRaceWeekend(save);
+      if (done) {
+        const recap = buildWeekendRecap(save, done);
+        if (recap) outcome.headlines.push(`${recap.circuitName}: vince ${recap.podium[0]?.name ?? '—'}.`);
+        clearRaceWeekend(save);
+        const nxt = nextRaceDate(save);
+        if (nxt && nxt > save.world.date) {
+          const jump = diffDays(save.world.date, nxt);
+          if (jump > 0) {
+            const o = advanceTime(save, jump);
+            outcome.days += o.days || jump;
+            outcome.headlines.push(...o.headlines);
+            if (o.seasonEnded) { outcome.seasonEnded = true; break; }
+          }
+        }
+        continue;
+      }
+    }
     // Auto-resolve non-critical decisions during full-season sim so it doesn't stall
     if (save.decisions.length > 0) {
       const dec = save.decisions[0];
@@ -270,6 +317,8 @@ function simulateTennisRange(save: Save, days: number): unknown[] {
     guard++;
     const weekEvents = tournamentsOnDate(save, currentDate);
     if (weekEvents.length) {
+      const me = controlledTennisPlayer(save);
+      if (me) tickPeak(save, me, currentDate);
       const userEvent = pickUserTournament(save, weekEvents);
 
       // 1. Liste d'ingresso grezze per ogni evento della settimana.
@@ -283,31 +332,67 @@ function simulateTennisRange(save: Save, days: number): unknown[] {
 
       // 2. Conflitti: un giocatore può entrare in un solo evento a settimana.
       // L'AI difende i punti: sceglie l'evento dove ha più punti in scadenza,
-      // poi la categoria superiore. Il giocatore controllato resta sul suo torneo.
+      // poi la categoria superiore, poi la superficie dove è più forte.
+      // Se è stanco (o gioca da troppe settimane) rinuncia agli eventi non
+      // obbligatori per riposare. Il giocatore controllato resta sul suo torneo.
       const eventOf = new Map<string, string>();
       const controlledId = save.controlledAthleteId ?? save.coachCareerId ?? '';
       for (const p of save.tennis!.players) {
+        if (p.id === controlledId) {
+          const userOptions = weekEvents
+            .map(t => t.id)
+            .filter(id => {
+              const l = rawLists.get(id)!;
+              return l.direct.includes(p) || l.qualifying.includes(p);
+            });
+          if (userEvent && userOptions.includes(userEvent.id)) eventOf.set(p.id, userEvent.id);
+          else eventOf.set(p.id, '');
+          continue;
+        }
         const options = weekEvents
           .map(t => t.id)
           .filter(id => {
             const l = rawLists.get(id)!;
             return l.direct.includes(p) || l.qualifying.includes(p);
           });
-        if (options.length <= 1) continue;
-        if (p.id === controlledId) {
-          if (userEvent && options.includes(userEvent.id)) eventOf.set(p.id, userEvent.id);
-          else eventOf.set(p.id, '');
-          continue;
+        if (options.length === 0) continue;
+        if (options.length > 1) {
+          options.sort((a, b) => {
+            const da = p.pointsToDefend[a] ?? 0;
+            const db = p.pointsToDefend[b] ?? 0;
+            if (da !== db) return db - da;
+            const ta = save.tennis!.tournaments.find(t => t.id === a)!;
+            const tb = save.tennis!.tournaments.find(t => t.id === b)!;
+            const cat = categoryRank(tb.category) - categoryRank(ta.category);
+            if (cat !== 0) return cat;
+            return (p.surface[tb.surface] ?? 60) - (p.surface[ta.surface] ?? 60);
+          });
         }
-        options.sort((a, b) => {
-          const da = p.pointsToDefend[a] ?? 0;
-          const db = p.pointsToDefend[b] ?? 0;
-          if (da !== db) return db - da;
-          const ta = save.tennis!.tournaments.find(t => t.id === a)!;
-          const tb = save.tennis!.tournaments.find(t => t.id === b)!;
-          return categoryRank(tb.category) - categoryRank(ta.category);
-        });
-        eventOf.set(p.id, options[0]);
+        const choice = options[0];
+        const chosen = save.tennis!.tournaments.find(t => t.id === choice)!;
+        if (aiShouldWithdraw(p, chosen)) {
+          eventOf.set(p.id, '');
+        } else {
+          eventOf.set(p.id, choice);
+        }
+      }
+
+      // Il circuito si accorge dei forfait dei big con punti a rischio.
+      for (const p of save.tennis!.players) {
+        if (p.id === controlledId) continue;
+        if (eventOf.get(p.id) !== '') continue;
+        if (p.ranking > 10) continue;
+        const lost = weekEvents
+          .map(t => t.id)
+          .filter(id => (p.pointsToDefend[id] ?? 0) > 0)
+          .reduce((s, id) => s + (p.pointsToDefend[id] ?? 0), 0);
+        if (lost <= 0) continue;
+        emitNews(
+          save,
+          `${p.lastName} salta la settimana`,
+          `Il n.${p.ranking} rinuncia al torneo: ${lost} punti difesi a rischio. Gestione del corpo o scelta tattica?`,
+          'sport',
+        );
       }
 
       const used = new Set<string>();
@@ -333,7 +418,10 @@ function simulateTennisRange(save: Save, days: number): unknown[] {
           main = [...main, ...q.winners];
         }
         // Trasferta e carico calendario per il giocatore controllato.
-        if (mine) applyTravel(save, tournament, currentDate, rngT);
+        if (mine) {
+          applyPeakFor(save, tournament);
+          applyTravel(save, tournament, currentDate, rngT);
+        }
         const leftovers = save.tennis!.players
           .filter(p => !used.has(p.id) && p.injured.length === 0 && !p.retired && (eventOf.get(p.id) ?? tournament.id) === tournament.id)
           .sort((a, b) => a.ranking - b.ranking);
@@ -341,6 +429,15 @@ function simulateTennisRange(save: Save, days: number): unknown[] {
           const next = leftovers.shift()!;
           used.add(next.id);
           main.push(next);
+        }
+
+        // Stesso prezzo di calendario per tutti: l'IA paga voli e settimane
+        // di fila come l'utente (fatica, forma, rischio infortunio).
+        const aiTravelled = new Set<string>();
+        for (const p of [...direct, ...qualifying, ...main]) {
+          if (p.id === controlledId || aiTravelled.has(p.id)) continue;
+          aiTravelled.add(p.id);
+          applyAiTravel(save, p, tournament, currentDate, rngT);
         }
 
         // 3. Scadenza punti difesi: chi non partecipa a questa edizione perde i punti

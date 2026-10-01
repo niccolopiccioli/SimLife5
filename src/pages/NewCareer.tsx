@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import type { CSSProperties } from 'react';
 import type {
   CareerSetup, CareerMode, DifficultyPreset, Sport,
-  ControlledManager, FootPosition,
+  ControlledManager, Foot, FootPosition, F1DrivingStyle,
 } from '@/types';
 import { Avatar } from '@/components/ui/Avatar';
 import Button from '@/components/ui/Button';
@@ -14,6 +14,7 @@ import { clamp } from '@/lib/util/math';
 import { DEFAULT_SEASON_START } from '@/data/demo/football';
 import { generateFootballWorld } from '@/data/demo/football';
 import { generateF1World, F1_SEASON_START } from '@/data/demo/f1';
+import { clubLogoSrc, f1LogoSrc, leagueLogoSrc } from '@/data/demo/teamLogos';
 import { generateTennisWorld } from '@/data/demo/tennis';
 import { createNewSave } from '@/lib/career/create';
 import { writeSave } from '@/lib/storage/save';
@@ -45,7 +46,7 @@ interface Draft {
   fpAge?: number;
   fpPosition?: FootPosition;
   fpSecondaryPos?: FootPosition;
-  fpFoot?: 'L' | 'R';
+  fpFoot?: Foot;
   fpWeakFoot?: number;
   fpHeight?: number;
   fpWeight?: number;
@@ -59,15 +60,16 @@ interface Draft {
   fdNationality?: string;
   fdHelmet?: string;
   fdAcademy?: string;
-  fdDrivingStyle?: string;
+  fdDrivingStyle?: F1DrivingStyle;
   fdAttrs?: Record<string, number>;
   tpName?: string;
   tpLast?: string;
   tpCircuit?: 'ATP' | 'WTA';
   tpNationality?: string;
   tpAge?: number;
-  tpHand?: string;
-  tpBackhand?: string;
+  tpHand?: Foot;
+  tpBackhand?: 'one' | 'two';
+  tpNickname?: string;
   tpSurface?: string;
   tpPlayStyle?: string;
   tpAttrs?: Record<string, number>;
@@ -165,30 +167,23 @@ export default function NewCareer() {
     }
   }
 
-  // F1 destination step uses full width — no side gutters
-  const f1FullBleed = step === 4 && draft.sport === 'f1';
+  // Destination step (F1 + football dossier) uses full width — no side gutters
+  const destFullBleed = step === 4 && (draft.sport === 'f1' || draft.sport === 'football');
 
-  // `scrollbar-gutter: stable` on html reserves a strip on the RIGHT only — remove it while full-bleed
-  useEffect(() => {
-    if (!f1FullBleed) return;
-    const html = document.documentElement;
-    const prev = html.style.scrollbarGutter;
-    html.style.scrollbarGutter = 'auto';
-    return () => { html.style.scrollbarGutter = prev; };
-  }, [f1FullBleed]);
+  // Scrollbars are hidden globally (index.css) — no gutter handling needed.
 
   return (
     <div className={clsx(
       'min-h-0 grid-pattern overflow-hidden',
-      f1FullBleed ? 'fixed inset-0 z-40 w-screen max-w-[100vw]' : 'h-[calc(100vh-56px)] w-full',
+      destFullBleed ? 'fixed inset-0 z-40 w-screen max-w-[100vw]' : 'h-[calc(100vh-56px)] w-full',
     )}>
       <div className={clsx(
         'h-full flex flex-col min-h-0',
-        f1FullBleed ? 'w-screen max-w-[100vw] px-0 py-0' : 'w-full px-3 sm:px-5 md:px-8 py-4 md:py-5',
+        destFullBleed ? 'w-screen max-w-[100vw] px-0 py-0' : 'w-full px-3 sm:px-5 md:px-8 py-4 md:py-5',
       )}>
         <div className={clsx(
           'flex items-center justify-between gap-4 flex-wrap shrink-0',
-          f1FullBleed ? 'px-3 sm:px-5 md:px-8 py-3 md:py-4 border-b border-line/50' : 'mb-4 md:mb-5',
+          destFullBleed ? 'px-3 sm:px-5 md:px-8 py-3 md:py-4 border-b border-line/50' : 'mb-4 md:mb-5',
         )}>
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -206,7 +201,8 @@ export default function NewCareer() {
 
         <div className={clsx(
           'flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden',
-          f1FullBleed && 'w-full [scrollbar-width:thin]',
+          step === 4 ? 'dossier-scroll' : 'no-scrollbar',
+          destFullBleed && 'w-full',
         )}>
           {step === 1 && <StepSport draft={draft} onPick={(sport) => {
             if (sport === draft.sport) { setStep(2); return; }
@@ -263,7 +259,7 @@ function Stepper({ step, total, draft, onJump }: { step: number; total: number; 
             )}
           >
             <span className={clsx(
-              'h-5 w-5 flex items-center justify-center rounded-full text-[11px] font-bold transition-colors',
+              'h-5 w-5 flex items-center justify-center rounded-full text-[13px] font-bold transition-colors',
               current ? 'bg-accent text-bg' : done ? 'bg-ok text-bg' : 'bg-bg-elevated text-ink-dim',
             )}>
               {done ? '✓' : idx}
@@ -426,7 +422,7 @@ function SportCard({ sport, tone, modes, index, selected, onPick }: {
               {modes.map(m => (
                 <span
                   key={m.id}
-                  className="text-[11px] font-medium rounded-full px-2.5 py-1 text-slate-200"
+                  className="text-[13px] font-medium rounded-full px-2.5 py-1 text-slate-200"
                   style={{ backgroundColor: `${tone.color}12`, border: `1px solid ${tone.color}2e` }}
                 >
                   {m.label}
@@ -500,7 +496,7 @@ function StepMode({ sport, onPick }: { sport: Sport; onPick: (m: CareerMode) => 
 
               <div className="mt-5 flex flex-wrap justify-center gap-1.5">
                 {m.features.map(f => (
-                  <span key={f} className="text-[11px] font-medium rounded-full px-2.5 py-1 text-slate-200"
+                  <span key={f} className="text-[13px] font-medium rounded-full px-2.5 py-1 text-slate-200"
                     style={{ backgroundColor: `${tone.color}12`, border: `1px solid ${tone.color}22` }}
                   >
                     {f}
@@ -642,21 +638,21 @@ function StepDifficulty({ draft, onChange, onNext }: { draft: Draft; onChange: (
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-base" style={{ color: meta.color }}>{d}</span>
                       {selected && (
-                        <span className="h-5 w-5 rounded-full bg-[rgb(var(--diff))] text-bg grid place-items-center text-[10px] font-bold">✓</span>
+                        <span className="h-5 w-5 rounded-full bg-[rgb(var(--diff))] text-bg grid place-items-center text-[12px] font-bold">✓</span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">{difficultyDescription(d)}</p>
+                    <p className="text-[13px] text-slate-300 mt-1 leading-relaxed">{difficultyDescription(d)}</p>
                   </div>
                 </div>
 
                 <div className="relative flex-1 my-4 flex flex-col">
                   <span
-                    className="inline-flex self-center items-center rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.14em] mb-3"
+                    className="inline-flex self-center items-center rounded-full px-3 py-1 text-[12px] font-black uppercase tracking-[0.14em] mb-3"
                     style={{ color: meta.color, backgroundColor: `${meta.color}14`, border: `1px solid ${meta.color}33` }}
                   >
                     {meta.tag}
                   </span>
-                  <div className="flex-1 rounded-xl bg-slate-950/50 border border-slate-800/80 p-5 flex flex-col justify-evenly text-[13px] leading-relaxed text-slate-300">
+                  <div className="flex-1 rounded-xl bg-slate-950/50 border border-slate-800/80 p-5 flex flex-col justify-evenly text-[15px] leading-relaxed text-slate-300">
                     {meta.mods.map(m => (
                       <div key={m.label} className="flex items-start gap-2.5">
                         <img src={m.icon} alt="" className="w-4 h-4 shrink-0 brightness-0 invert opacity-80 mt-[3px]" />
@@ -672,7 +668,7 @@ function StepDifficulty({ draft, onChange, onNext }: { draft: Draft; onChange: (
                 <div className="relative space-y-1.5">
                   {meta.params.map(p => (
                     <div key={p.label} className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase tracking-wider font-semibold text-ink-dim w-14 text-right">{p.label}</span>
+                      <span className="text-[12px] uppercase tracking-wider font-semibold text-ink-dim w-14 text-right">{p.label}</span>
                       <div className="flex gap-0.5 flex-1">
                         {[1, 2, 3, 4, 5].map(seg => (
                           <span key={seg} className="h-1.5 flex-1 rounded-full transition-colors duration-300"
@@ -682,7 +678,7 @@ function StepDifficulty({ draft, onChange, onNext }: { draft: Draft; onChange: (
                       </div>
                     </div>
                   ))}
-                  <p className="text-[10px] text-ink-dim pt-2 border-t border-line-soft" style={{ borderColor: `${meta.color}18` }}>
+                  <p className="text-[12px] text-ink-dim pt-2 border-t border-line-soft" style={{ borderColor: `${meta.color}18` }}>
                     Ideale per: <span className="font-semibold" style={{ color: meta.color }}>{meta.who}</span>
                   </p>
                 </div>
@@ -990,14 +986,14 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                           : `0 0 28px -10px ${brand}aa`,
                       }}
                     >
-                      <Avatar kind="team" seed={t.id} label={t.shortName} size={78} src={t.logo_url} />
+                      <Avatar kind="team" seed={t.id} label={t.shortName} size={78} src={t.logo_url ?? f1LogoSrc(t.short)} />
                     </div>
 
                     <span className={clsx('relative z-[1] display text-sm font-bold mt-3 text-center px-3 leading-tight', isCenter ? 'text-slate-50' : 'text-slate-200/90')}>
                       {t.name}
                     </span>
                     <span
-                      className="relative z-[1] text-[10px] font-black tracking-[0.18em] uppercase mt-1 px-2 py-0.5 rounded-full"
+                      className="relative z-[1] text-[12px] font-black tracking-[0.18em] uppercase mt-1 px-2 py-0.5 rounded-full"
                       style={{
                         color: logoOnLight ? brand : '#fff',
                         backgroundColor: logoOnLight ? `${brand}22` : `${brand}44`,
@@ -1006,7 +1002,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                     >
                       {t.shortName}
                     </span>
-                    <div className="relative z-[1] mt-3 flex items-center gap-2 text-[10px]">
+                    <div className="relative z-[1] mt-3 flex items-center gap-2 text-[12px]">
                       <span
                         className="font-bold rounded-full px-2 py-0.5 border"
                         style={{ color: '#fff', backgroundColor: `${brand}33`, borderColor: `${brand}55` }}
@@ -1025,7 +1021,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                           return (
                             <div
                               key={d.id ?? name}
-                              className="flex items-center justify-between text-[10px] rounded-lg px-2 py-1 border"
+                              className="flex items-center justify-between text-[12px] rounded-lg px-2 py-1 border"
                               style={{ backgroundColor: `${brand}22`, borderColor: `${brand}40` }}
                             >
                               <span className="font-semibold truncate text-slate-100">#{num} {name}</span>
@@ -1132,16 +1128,16 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                     {selectedTeam.logo_url ? (
                       <img src={selectedTeam.logo_url} alt={selectedTeam.name} className="max-h-12 sm:max-h-14 max-w-full object-contain" draggable={false} />
                     ) : (
-                      <Avatar kind="team" seed={selectedTeam.id} label={selectedTeam.shortName} size={48} src={selectedTeam.logo_url} />
+                      <Avatar kind="team" seed={selectedTeam.id} label={selectedTeam.shortName} size={48} src={selectedTeam.logo_url ?? f1LogoSrc(selectedTeam.short)} />
                     )}
                   </div>
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className="text-[9px] font-black uppercase tracking-[0.18em] px-2 py-0.5 rounded-full" style={{ backgroundColor: brand, color: '#0a0a0f' }}>
+                      <span className="text-[12px] font-black uppercase tracking-[0.18em] px-2 py-0.5 rounded-full" style={{ backgroundColor: brand, color: '#0a0a0f' }}>
                         {selectedTeam.shortName}
                       </span>
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Offerta volante · Stagione 1</span>
+                      <span className="text-[12px] font-bold uppercase tracking-wider text-slate-400">Offerta volante · Stagione 1</span>
                     </div>
                     <h2 className="display text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-slate-50 leading-none">
                       Chi sostituisci?
@@ -1159,7 +1155,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                       { l: 'Budget', v: `${selectedTeam.budget ?? 0}M` },
                     ].map(k => (
                       <div key={k.l} className="rounded-xl border px-3 py-2 text-center min-w-[72px]" style={{ borderColor: `${brand}40`, backgroundColor: `${brand}18` }}>
-                        <div className="text-[8px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
+                        <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
                         <div className="display text-lg font-black tabular-nums" style={{ color: brand }}>{k.v}</div>
                       </div>
                     ))}
@@ -1211,33 +1207,34 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                     >
                       <div className="absolute left-0 top-0 bottom-0 w-1.5" style={{ background: `linear-gradient(180deg, ${brand}, ${accent})`, opacity: selected ? 1 : 0.5 }} />
                       <div
-                        className="pointer-events-none absolute -right-2 top-1 display text-[8rem] sm:text-[9rem] font-black leading-none select-none"
-                        style={{ color: brand, opacity: selected ? 0.16 : 0.08 }}
+                        aria-hidden
+                        className="pointer-events-none absolute top-2 right-3 z-0 display text-[5rem] font-black leading-none select-none"
+                        style={{ color: brand, opacity: selected ? 0.12 : 0.07 }}
                       >
                         {num}
                       </div>
                       <div className="absolute inset-x-0 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${brand}aa, transparent)` }} />
 
-                      <div className="relative flex-1 min-h-0 flex flex-col p-4 sm:p-5">
+                      <div className="relative z-[1] flex-1 min-h-0 flex flex-col p-4 sm:p-5">
                         {/* Header */}
                         <div className="flex items-start justify-between gap-3 shrink-0">
-                          <div>
-                            <div className="text-[10px] font-black uppercase tracking-[0.18em] text-ink-dim">
+                          <div className="min-w-0">
+                            <div className="text-[12px] font-black uppercase tracking-[0.18em] text-ink-dim whitespace-nowrap">
                               Sedile {seat + 1}
                               {selected ? ' · il tuo posto' : ' · titolare'}
                             </div>
-                            <div className="display text-4xl sm:text-5xl font-black tabular-nums leading-none mt-1" style={{ color: brand }}>
+                            <div className="display text-3xl sm:text-4xl font-black tabular-nums leading-none mt-1 truncate" style={{ color: brand }}>
                               #{num}
                             </div>
                           </div>
-                          <div className="flex flex-col items-end gap-2">
+                          <div className="flex flex-col items-end gap-2 shrink-0">
                             {selected && (
-                              <span className="text-[9px] font-black uppercase tracking-[0.14em] px-2.5 py-1 rounded-md" style={{ backgroundColor: brand, color: '#0a0a0f' }}>
+                              <span className="text-[12px] font-black uppercase tracking-[0.14em] px-2.5 py-1 rounded-md" style={{ backgroundColor: brand, color: '#0a0a0f' }}>
                                 Selezionato
                               </span>
                             )}
                             <div
-                              className="h-14 w-14 rounded-2xl grid place-items-center display text-lg font-black"
+                              className="h-12 w-12 rounded-2xl grid place-items-center display text-base font-black shrink-0"
                               style={{
                                 background: `linear-gradient(145deg, ${brand}60, ${brand}20)`,
                                 border: `1px solid ${brand}66`,
@@ -1251,35 +1248,35 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                         </div>
 
                         {/* Identity block */}
-                        <div className="min-w-0 mt-4 shrink-0">
-                          <div className="font-black text-2xl sm:text-3xl text-slate-50 truncate leading-tight">{name}</div>
-                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-300">
+                        <div className="min-w-0 mt-3 shrink-0">
+                          <div className="font-black text-xl sm:text-2xl text-slate-50 truncate leading-tight">{name}</div>
+                          <div className="mt-1.5 flex items-center gap-2 min-w-0 text-sm text-slate-300 overflow-hidden">
                             {nat && (
-                              <span className="inline-flex items-center gap-1.5">
-                                <img src={`https://flagcdn.com/w40/${String(nat).toLowerCase()}.png`} alt="" className="h-3.5 w-5 rounded-[2px] object-cover" />
-                                {countryName(nat)}
+                              <span className="inline-flex items-center gap-1.5 min-w-0 flex-1 truncate">
+                                <img src={`https://flagcdn.com/w40/${String(nat).toLowerCase()}.png`} alt="" className="h-3 w-4 rounded-[2px] object-cover shrink-0" />
+                                <span className="truncate">{countryName(nat)}</span>
                               </span>
                             )}
-                            <span className="font-black tabular-nums text-base" style={{ color: brand }}>OVR {ovr}</span>
+                            <span className="font-black tabular-nums text-sm shrink-0 whitespace-nowrap" style={{ color: brand }}>OVR {ovr}</span>
                             {d?.reputation != null && (
-                              <span className="text-xs text-slate-500">Rep {d.reputation}</span>
+                              <span className="text-[12px] text-slate-500 shrink-0 whitespace-nowrap">Rep {d.reputation}</span>
                             )}
                           </div>
                         </div>
 
-                        {/* Skills — grow to fill card */}
-                        <div className="flex-1 min-h-0 flex flex-col justify-center gap-2.5 sm:gap-3 py-4">
+                        {/* Skills — scroll internally instead of squeezing text */}
+                        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar scroll-smooth flex flex-col gap-2 py-3" style={{ overscrollBehavior: 'contain' } as CSSProperties}>
                           {(skills.length ? skills : [
                             { l: 'Velocità', v: 70 },
                             { l: 'Qualifica', v: 70 },
                             { l: 'Gara', v: 70 },
                           ]).map(s => (
-                            <div key={s.l}>
-                              <div className="flex items-center justify-between text-[10px] mb-1">
-                                <span className="font-bold uppercase tracking-wider text-ink-dim">{s.l}</span>
-                                <span className="font-black tabular-nums text-slate-100">{s.v ?? '—'}</span>
+                            <div key={s.l} className="shrink-0">
+                              <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                                <span className="font-bold uppercase tracking-wider text-ink-dim truncate">{s.l}</span>
+                                <span className="font-black tabular-nums text-slate-100 shrink-0">{s.v ?? '—'}</span>
                               </div>
-                              <div className="h-2 rounded-full bg-black/45 overflow-hidden border border-white/5">
+                              <div className="h-1.5 rounded-full bg-black/45 overflow-hidden border border-white/5">
                                 <div
                                   className="h-full rounded-full"
                                   style={{
@@ -1295,7 +1292,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
 
                         <div
                           className={clsx(
-                            'shrink-0 text-center text-[11px] font-black uppercase tracking-[0.14em] rounded-xl py-3 border transition-colors',
+                            'shrink-0 text-center text-[13px] font-black uppercase tracking-[0.14em] rounded-xl py-3 border transition-colors',
                             selected ? 'text-[#0a0a0f] border-transparent' : 'text-slate-300 border-white/10 group-hover:text-white',
                           )}
                           style={selected
@@ -1435,8 +1432,8 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                       className="hidden sm:inline-flex h-2 w-2 rounded-full animate-soft-pulse"
                       style={{ background: teamColor }}
                     />
-                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-ink-dim">Dossier</span>
-                    <span className="text-[10px] font-black uppercase tracking-[0.14em] px-2 py-1 rounded-full border" style={{ color: teamColor, borderColor: `${teamColor}44`, backgroundColor: `${teamColor}12` }}>
+                    <span className="text-[12px] font-bold uppercase tracking-[0.18em] text-ink-dim">Dossier</span>
+                    <span className="text-[12px] font-black uppercase tracking-[0.14em] px-2 py-1 rounded-full border" style={{ color: teamColor, borderColor: `${teamColor}44`, backgroundColor: `${teamColor}12` }}>
                       {selectedTeam.shortName}
                     </span>
                   </div>
@@ -1479,21 +1476,21 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                           className="relative rounded-[1.25rem] p-2 bg-black/40 border backdrop-blur-sm"
                           style={{ borderColor: `${teamColor}66`, boxShadow: `0 16px 50px -16px ${teamColor}` }}
                         >
-                          <Avatar kind="team" seed={selectedTeam.id} label={selectedTeam.shortName} size={132} ring={teamColor} src={selectedTeam.logo_url} />
+                          <Avatar kind="team" seed={selectedTeam.id} label={selectedTeam.shortName} size={132} ring={teamColor} src={selectedTeam.logo_url ?? f1LogoSrc(selectedTeam.short)} />
                         </div>
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2 mb-3">
                           <span
-                            className="text-[10px] font-black uppercase tracking-[0.22em] px-3 py-1.5 rounded-full border"
+                            className="text-[12px] font-black uppercase tracking-[0.22em] px-3 py-1.5 rounded-full border"
                             style={{ color: teamColor, borderColor: `${teamColor}55`, backgroundColor: `${teamColor}14` }}
                           >
                             Offerta ufficiale
                           </span>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-ink-dim px-2.5 py-1.5 rounded-full border border-line bg-bg/40">
+                          <span className="text-[12px] font-bold uppercase tracking-wider text-ink-dim px-2.5 py-1.5 rounded-full border border-line bg-bg/40">
                             {modeInfo.label}
                           </span>
-                          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-full border" style={{ color: diffMeta.color, borderColor: `${diffMeta.color}40`, backgroundColor: `${diffMeta.color}12` }}>
+                          <span className="text-[12px] font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-full border" style={{ color: diffMeta.color, borderColor: `${diffMeta.color}40`, backgroundColor: `${diffMeta.color}12` }}>
                             {draft.difficulty}
                           </span>
                         </div>
@@ -1528,14 +1525,14 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                       className="xl:w-[300px] shrink-0 rounded-2xl border border-white/10 bg-black/40 backdrop-blur-md p-5 flex flex-col gap-4"
                       style={{ borderColor: `${teamColor}40` }}
                     >
-                      <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-ink-dim">Ruolo assegnato</div>
+                      <div className="text-[12px] font-bold uppercase tracking-[0.2em] text-ink-dim">Ruolo assegnato</div>
                       <div>
                         <div className="display text-2xl font-black text-slate-50 leading-tight">{roleLabel}</div>
                         <div className="text-base font-bold mt-1.5" style={{ color: teamColor }}>{seatLabel}</div>
                       </div>
                       <div className="h-px w-full bg-gradient-to-r from-transparent via-white/20 to-transparent" />
                       <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-3">
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-dim">Partenza stagione</div>
+                        <div className="text-[12px] font-bold uppercase tracking-[0.16em] text-ink-dim">Partenza stagione</div>
                         <div className="mt-1 display text-lg font-black tabular-nums text-slate-100 tracking-wide">
                           {F1_SEASON_START}
                         </div>
@@ -1559,12 +1556,12 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                   >
                     <div className="absolute inset-x-0 top-0 h-[2px] pointer-events-none" style={{ background: `linear-gradient(90deg, transparent, ${k.accent}, transparent)` }} />
                     <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full blur-2xl opacity-25 pointer-events-none group-hover:opacity-40 transition-opacity" style={{ background: k.accent }} />
-                    <div className="relative text-[10px] font-bold uppercase tracking-[0.18em] text-ink-dim">{k.l}</div>
+                    <div className="relative text-[12px] font-bold uppercase tracking-[0.18em] text-ink-dim">{k.l}</div>
                     <div className="relative flex items-baseline gap-1.5 flex-wrap">
                       <span className="display text-4xl md:text-5xl font-black tabular-nums leading-none" style={{ color: k.accent }}>{k.v}</span>
                       <span className="text-xs font-bold text-slate-500">{k.u}</span>
                     </div>
-                    <div className="relative mt-auto pt-1 text-[12px] leading-snug text-slate-400">{k.hint}</div>
+                    <div className="relative mt-auto pt-1 text-[14px] leading-snug text-slate-400">{k.hint}</div>
                   </div>
                 ))}
               </section>
@@ -1578,7 +1575,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                     <p className="text-sm text-slate-400 mt-2 max-w-xl">I due sedili titolari della scuderia. Il tuo posto è evidenziato in livrea.</p>
                   </div>
                   {isDriver && (
-                    <span className="shrink-0 text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-full border" style={{ color: teamColor, borderColor: `${teamColor}50`, backgroundColor: `${teamColor}14` }}>
+                    <span className="shrink-0 text-[12px] font-black uppercase tracking-wider px-3 py-1.5 rounded-full border" style={{ color: teamColor, borderColor: `${teamColor}50`, backgroundColor: `${teamColor}14` }}>
                       1 sedile tuo
                     </span>
                   )}
@@ -1610,7 +1607,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                         <div className="absolute left-0 top-3 bottom-3 w-1 rounded-full" style={{ background: replacing ? teamColor : 'transparent' }} />
                         {replacing && (
                           <div
-                            className="absolute top-4 right-4 text-[10px] font-black uppercase tracking-[0.14em] px-2.5 py-1 rounded-md z-10"
+                            className="absolute top-4 right-4 text-[12px] font-black uppercase tracking-[0.14em] px-2.5 py-1 rounded-md z-10"
                             style={{ backgroundColor: teamColor, color: '#0a0a0f' }}
                           >
                             Il tuo sedile
@@ -1628,7 +1625,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                             #{num}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-dim">
+                            <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">
                               Pilota {seat + 1}{replacing ? ' · nuovo arrivo' : ' · titolare'}
                             </div>
                             <div className="font-black text-xl md:text-2xl truncate mt-1 text-slate-50">{name}</div>
@@ -1654,7 +1651,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                               { l: 'Gara', v: d.skills.race },
                             ].map(s => (
                               <div key={s.l} className="rounded-xl bg-black/30 border border-white/5 px-2.5 py-2.5 text-center">
-                                <div className="text-[9px] uppercase tracking-wider text-ink-dim">{s.l}</div>
+                                <div className="text-[12px] uppercase tracking-wider text-ink-dim">{s.l}</div>
                                 <div className="text-lg font-black tabular-nums mt-0.5">{s.v ?? '—'}</div>
                               </div>
                             ))}
@@ -1681,14 +1678,14 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                         <h3 className="display text-2xl font-black mt-1.5">Prestazioni tecniche</h3>
                       </div>
                       <div className="text-right">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-ink-dim">Performance</div>
+                        <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">Performance</div>
                         <div className="display text-3xl font-black tabular-nums" style={{ color: teamColor }}>{car?.performance ?? '—'}</div>
                       </div>
                     </div>
                     <div className="space-y-4">
                       {carBars.map((b, i) => (
                         <div key={b.l} className="flex items-center gap-4">
-                          <span className="w-16 text-[11px] font-bold uppercase tracking-wider text-ink-dim shrink-0">{b.l}</span>
+                          <span className="w-16 text-[13px] font-bold uppercase tracking-wider text-ink-dim shrink-0">{b.l}</span>
                           <div className="flex-1 h-3 rounded-full bg-black/40 overflow-hidden border border-white/5">
                             <div
                               className="h-full rounded-full animate-bar-fill"
@@ -1730,9 +1727,9 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                             style={{ animationDelay: `${360 + i * 70}ms` }}
                           >
                             <div className="flex items-center justify-between gap-2 mb-1.5">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-dim">{o.label}</span>
+                              <span className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">{o.label}</span>
                               <span
-                                className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border"
+                                className="text-[12px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border"
                                 style={{ color: prioMeta.c, backgroundColor: prioMeta.bg, borderColor: prioMeta.b }}
                               >
                                 {prioMeta.t}
@@ -1777,14 +1774,14 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
                           <div className="font-black text-2xl truncate text-slate-50">{dossier.name}</div>
                           <div className="text-sm text-ink-dim mt-0.5">{dossier.subtitle} · {roleLabel}</div>
                           <div className="flex flex-wrap gap-1.5 mt-2.5">
-                            <span className="text-[9px] font-semibold rounded-full px-2.5 py-1" style={{ color: tone.color, backgroundColor: `${tone.color}14`, border: `1px solid ${tone.color}30` }}>{tone.name}</span>
-                            <span className="text-[9px] font-semibold rounded-full px-2.5 py-1" style={{ color: diffMeta.color, backgroundColor: `${diffMeta.color}14`, border: `1px solid ${diffMeta.color}30` }}>{draft.difficulty}</span>
-                            <span className="text-[9px] font-semibold rounded-full px-2.5 py-1 border border-line text-ink-dim">{seatLabel}</span>
+                            <span className="text-[12px] font-semibold rounded-full px-2.5 py-1" style={{ color: tone.color, backgroundColor: `${tone.color}14`, border: `1px solid ${tone.color}30` }}>{tone.name}</span>
+                            <span className="text-[12px] font-semibold rounded-full px-2.5 py-1" style={{ color: diffMeta.color, backgroundColor: `${diffMeta.color}14`, border: `1px solid ${diffMeta.color}30` }}>{draft.difficulty}</span>
+                            <span className="text-[12px] font-semibold rounded-full px-2.5 py-1 border border-line text-ink-dim">{seatLabel}</span>
                           </div>
                         </div>
                       </div>
                       <div>
-                        <label className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-dim block mb-2">
+                        <label className="text-[12px] font-bold uppercase tracking-[0.16em] text-ink-dim block mb-2">
                           Nome carriera
                         </label>
                         <input
@@ -1803,7 +1800,7 @@ function StepFinalF1({ draft, tone, modeInfo, diffMeta, dossier, f1Teams, onChan
 
                   <div className="flex flex-col items-stretch sm:items-end gap-4 lg:pl-6">
                     <div className="text-left sm:text-right w-full">
-                      <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-ink-dim">Pronto a firmare</div>
+                      <div className="text-[12px] font-bold uppercase tracking-[0.2em] text-ink-dim">Pronto a firmare</div>
                       <div className="text-lg md:text-xl font-bold text-slate-100 mt-1">
                         {dossier?.name ?? 'Il tuo personaggio'}
                         <span className="text-ink-dim font-medium"> → </span>
@@ -1846,9 +1843,10 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
   const items = isF1 ? f1Teams : clubTeams;
   const value = isF1 ? draft.teamId : draft.clubId;
 
-  const [subStep, setSubStep] = useState<1 | 2 | 3>(1);
+  const [subStep, setSubStep] = useState<1 | 2 | 3 | 4>(1);
   const [animDir, setAnimDir] = useState<'forward' | 'back'>('forward');
   const [selectedNation, setSelectedNation] = useState('');
+  const [selectedLeague, setSelectedLeague] = useState('');
   const [carouselNationIdx, setCarouselNationIdx] = useState(0);
 
   const nations = useMemo(() => {
@@ -1862,6 +1860,22 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
     return (clubTeams as any[]).filter((c: any) => c.country === selectedNation).sort((a: any, b: any) => b.reputation - a.reputation);
   }, [selectedNation, clubTeams]);
 
+  const leaguesOf = (iso: string) => {
+    const fromComps = ((comps as any[]) ?? [])
+      .filter((l: any) => l.kind === 'league' && l.country === iso)
+      .sort((a: any, b: any) => (a.tier ?? 9) - (b.tier ?? 9));
+    if (fromComps.length > 0) return fromComps;
+    const tiers = [...new Set(nationClubs.map((c: any) => c.tier ?? 1))].sort((a: any, b: any) => a - b);
+    return tiers.map((t: number) => ({ id: `${iso}_d${t}`, name: `Tier ${t}`, tier: t, country: iso }));
+  };
+
+  const nationLeagues = useMemo(() => leaguesOf(selectedNation), [comps, selectedNation, nationClubs]);
+
+  const leagueClubs = useMemo(() => {
+    if (!selectedLeague) return nationClubs;
+    return nationClubs.filter((c: any) => c.league === selectedLeague);
+  }, [nationClubs, selectedLeague]);
+
   const selectedItem = (items as any[]).find((c: any) => c.id === value) as any;
 
   useEffect(() => {
@@ -1869,21 +1883,22 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
       if (subStep === 1) {
         if (e.key === 'ArrowLeft') setCarouselNationIdx(i => ((i - 1) + nations.length) % nations.length);
         if (e.key === 'ArrowRight') setCarouselNationIdx(i => (i + 1) % nations.length);
-        if (e.key === 'Enter') { setSelectedNation(nations[carouselNationIdx]?.iso ?? ''); setAnimDir('forward'); setSubStep(2); }
+        if (e.key === 'Enter') { const iso = nations[carouselNationIdx]?.iso ?? ''; setSelectedNation(iso); setSelectedLeague(''); setAnimDir('forward'); setSubStep(isF1 || leaguesOf(iso).length < 1 ? 3 : 2); }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [subStep, carouselNationIdx, nations]);
 
-  const goForward = (next: 2 | 3) => { setAnimDir('forward'); setSubStep(next); };
+  const goForward = (next: 2 | 3 | 4) => { setAnimDir('forward'); setSubStep(next); };
   const goBack = () => { setAnimDir('back'); setSubStep(1); };
+  const stepAnim = animDir === 'forward' ? 'animate-step-forward' : 'animate-step-back';
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+    <div className={clsx('flex-1 flex flex-col min-h-0 w-full', subStep === 4 ? '' : 'overflow-hidden')}>
       {/* ============ SUB-STEP 1: NATION CAROUSEL ============ */}
       {subStep === 1 && (
-        <div className="flex-1 flex flex-col items-center justify-start animate-rise pt-2 pb-8 relative">
+        <div className={`flex-1 flex flex-col items-center justify-start ${stepAnim} pt-2 pb-8 relative`}>
           <div className="text-center z-10 relative shrink-0">
             <h2 className="display uppercase text-6xl font-black tracking-wide" style={{ color: tone.color }}>Scegli la Nazione</h2>
             <p className="text-xl text-slate-300 mt-3">Sfoglia il carosello e seleziona il campionato da cui partire</p>
@@ -1909,15 +1924,22 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
               const zi = isCenter ? 30 : 20 - absOff;
 
               return (
-                <button
+                <div
                   key={n.iso}
+                  className="animate-carousel-drop absolute left-1/2"
+                  style={{
+                    width: 220, height: 300, marginLeft: -110, top: '50%', marginTop: -150,
+                    zIndex: zi,
+                    animationDelay: `${absOff * 90}ms`,
+                  }}
+                >
+                <button
                   onClick={() => { if (!isCenter) setCarouselNationIdx(i); }}
                   className={clsx(
-                    'absolute left-1/2 rounded-2xl border bg-bg-card flex flex-col items-center justify-center cursor-pointer select-none overflow-hidden',
+                    'h-full w-full rounded-2xl border bg-bg-card flex flex-col items-center justify-center cursor-pointer select-none overflow-hidden',
                     isCenter ? 'border-[rgb(var(--sport)/0.7)]' : 'border-line',
                   )}
                   style={{
-                    width: 220, height: 300, marginLeft: -110, top: '50%', marginTop: -150,
                     transform: `perspective(1000px) translate3d(${tx}px, ${translateY}px, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
                     transformStyle: 'preserve-3d' as any,
                     opacity, zIndex: zi,
@@ -1931,6 +1953,7 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
                   </div>
                   <span className={clsx('display text-base font-bold mt-3 px-2 text-center', isCenter ? 'text-slate-100' : 'text-ink-dim')}>{n.name}</span>
                 </button>
+                </div>
               );
             })}
           </div>
@@ -1953,38 +1976,112 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
             <img src={ARROW_ICON} alt="arrow" className="w-5 h-5 invert brightness-0" />
           </button>
 
-          <div className="mt-12 z-10 relative shrink-0">
+          <div className="animate-step-card mt-12 z-10 relative shrink-0" style={{ animationDelay: '350ms' }}>
             <button
-              onClick={() => { setSelectedNation(nations[carouselNationIdx]?.iso ?? ''); goForward(2); }}
+              onClick={() => {
+                const iso = nations[carouselNationIdx]?.iso ?? '';
+                setSelectedNation(iso);
+                setSelectedLeague('');
+                goForward(isF1 || leaguesOf(iso).length < 1 ? 3 : 2);
+              }}
               className="px-10 py-4 rounded-2xl text-lg font-black uppercase tracking-wider transition-all duration-300 hover:scale-105 hover:shadow-2xl"
               style={{ backgroundColor: tone.color, color: '#0a0a0f', boxShadow: `0 14px 45px -14px ${tone.color}88` }}
             >
-              Seleziona {nations[carouselNationIdx]?.name} e sfoglia squadre →
+              Seleziona {nations[carouselNationIdx]?.name} e sfoglia {(isF1 || leaguesOf(nations[carouselNationIdx]?.iso ?? '').length < 1) ? 'squadre' : 'leghe'} →
             </button>
           </div>
         </div>
       )}
 
-      {/* ============ SUB-STEP 2: CLUB CAROUSEL ============ */}
+      {/* ============ SUB-STEP 2: LEAGUE GRID ============ */}
       {subStep === 2 && (
-        <div className="flex-1 flex flex-col items-center justify-start animate-rise pt-0 pb-4 relative">
+        <div className={`flex-1 flex flex-col items-center justify-start ${stepAnim} pt-0 pb-4 relative overflow-y-auto`}>
           <button onClick={goBack} className="absolute left-6 top-3 z-20 inline-flex items-center gap-2 pl-3 pr-4 py-2 rounded-full border border-line bg-bg-card text-sm text-ink-muted hover:text-ink hover:bg-bg-elevated hover:border-accent/40 transition-all font-medium shrink-0">
             <img src={ARROW_ICON} alt="arrow" className="w-4 h-4 invert brightness-0 -scale-x-100" />
             {selectedNation && <img src={`https://flagcdn.com/w640/${selectedNation.toLowerCase()}.png`} alt={nationName(selectedNation)} loading="lazy" className="w-5 h-3.5 rounded-[3px] object-cover shadow-md" />}
             Cambia Nazione
           </button>
 
+          <div className="text-center mb-6 mt-12 z-10 relative shrink-0">
+            <div className="w-24 mx-auto mb-2"><NationFlag iso={selectedNation} /></div>
+            <h2 className="display uppercase text-2xl font-black tracking-wide" style={{ color: tone.color }}>Scegli la Lega</h2>
+            <p className="text-xs text-slate-300 mt-1">{nations.find(n => n.iso === selectedNation)?.name} — {nationLeagues.length} leghe</p>
+          </div>
+
+          <div className="z-10 relative w-full max-w-6xl mx-auto px-6 pb-8 mt-12 flex flex-wrap justify-center items-stretch gap-4">
+              {nationLeagues.map((l: any, li: number) => {
+              const lc = nationClubs.filter((c: any) => c.league === l.id).sort((a: any, b: any) => b.reputation - a.reputation);
+              const logo = leagueLogoSrc(l.id);
+              return (
+                <button
+                  key={l.id}
+                  onClick={() => { setSelectedLeague(l.id); goForward(3); }}
+                  style={{ animationDelay: `${100 + li * 80}ms` }}
+                  className="animate-step-card group rounded-3xl border border-line bg-bg-card p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:border-white/20 hover:shadow-2xl cursor-pointer overflow-hidden w-[352px] shrink-0"
+                >
+                  <div className="flex items-center gap-5">
+                    {logo ? (
+                      <img src={logo} alt={l.name} className="h-24 w-24 md:h-28 md:w-28 object-contain drop-shadow-[0_6px_16px_rgba(0,0,0,0.55)] shrink-0" draggable={false} />
+                    ) : (
+                      <span className="h-24 w-24 md:h-28 md:w-28 rounded-2xl grid place-items-center display text-3xl font-black border border-white/10 bg-white/5 text-slate-200 shrink-0">
+                        {l.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="display text-xl md:text-2xl font-black tracking-tight truncate">{l.name}</div>
+                      <div className="mt-1 inline-block text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border border-emerald-400/40 text-emerald-200 bg-emerald-400/10 tabular-nums">
+                        Tier {l.tier}
+                      </div>
+                      <div className="mt-2 text-sm text-ink-muted tabular-nums">{lc.length} squadre · rep. media {lc.length ? Math.round(lc.reduce((s: number, c: any) => s + (c.reputation ?? 0), 0) / lc.length) : 0}</div>
+                    </div>
+                  </div>
+                  <div className="mt-5 pt-4 border-t border-line-soft">
+                    <div className="text-[11px] font-black uppercase tracking-[0.18em] text-ink-dim mb-3">Le favorite</div>
+                    <div className="flex flex-col gap-2.5">
+                      {lc.slice(0, 3).map((c: any) => {
+                        const badge = clubLogoSrc(c.name);
+                        return (
+                          <span key={c.id} className="flex items-center gap-3 min-w-0">
+                            {badge ? (
+                              <img src={badge} alt={c.name} className="h-9 w-9 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)] shrink-0" draggable={false} />
+                            ) : (
+                              <span className="h-9 w-9 rounded-xl grid place-items-center text-xs font-black border border-white/10 bg-white/5 text-slate-200 shrink-0">
+                                {c.shortName?.slice(0, 3).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="text-sm text-slate-300 truncate">{c.name}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ============ SUB-STEP 3: CLUB CAROUSEL ============ */}
+      {subStep === 3 && (
+        <div className={`flex-1 flex flex-col items-center justify-start ${stepAnim} pt-0 pb-4 relative`}>
+          <button onClick={() => { setAnimDir('back'); setSubStep(isF1 || nationLeagues.length < 1 ? 1 : 2); }} className="absolute left-6 top-3 z-20 inline-flex items-center gap-2 pl-3 pr-4 py-2 rounded-full border border-line bg-bg-card text-sm text-ink-muted hover:text-ink hover:bg-bg-elevated hover:border-accent/40 transition-all font-medium shrink-0">
+            <img src={ARROW_ICON} alt="arrow" className="w-4 h-4 invert brightness-0 -scale-x-100" />
+            {selectedNation && <img src={`https://flagcdn.com/w640/${selectedNation.toLowerCase()}.png`} alt={nationName(selectedNation)} loading="lazy" className="w-5 h-3.5 rounded-[3px] object-cover shadow-md" />}
+            {isF1 || nationLeagues.length < 1 ? 'Cambia Nazione' : 'Cambia Lega'}
+          </button>
+
           <div className="text-center mb-6 z-10 relative shrink-0">
             <div className="w-24 mx-auto mb-2"><NationFlag iso={selectedNation} /></div>
             <h2 className="display uppercase text-2xl font-black tracking-wide" style={{ color: tone.color }}>Scegli il Club</h2>
-            <p className="text-xs text-slate-300 mt-1">{nations.find(n => n.iso === selectedNation)?.name} — {nationClubs.length} squadre</p>
+            <p className="text-xs text-slate-300 mt-1">{nationLeagues.find((l: any) => l.id === selectedLeague)?.name ?? nations.find(n => n.iso === selectedNation)?.name} — {leagueClubs.length} squadre</p>
           </div>
 
           <div className="flex-1 w-full flex items-center justify-center">
             <div className="relative w-full max-w-6xl mx-auto" style={{ height: 360, perspective: 1000, transformStyle: 'preserve-3d' }}>
-            {nationClubs.map((c: any, i: number) => {
-              const total = nationClubs.length;
-              const activeIdx = nationClubs.findIndex((x: any) => x.id === (value ?? nationClubs[0]?.id));
+            {leagueClubs.map((c: any, i: number) => {
+              const total = leagueClubs.length;
+              const activeIdx = leagueClubs.findIndex((x: any) => x.id === (value ?? leagueClubs[0]?.id));
               const idx = activeIdx >= 0 ? activeIdx : 0;
               let offset = i - idx;
               if (offset > total / 2) offset -= total;
@@ -2005,29 +2102,36 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
               const rat = c.ratings as { attack: number; midfield: number; defense: number; overall: number } | undefined;
 
               return (
-                <button
+                <div
                   key={c.id}
+                  className="animate-carousel-drop absolute left-1/2"
+                  style={{
+                    width: 220, height: 290, marginLeft: -110, top: '50%', marginTop: -145,
+                    zIndex: zi,
+                    animationDelay: `${absOff * 90}ms`,
+                  }}
+                >
+                <button
                   onClick={() => onChange(isF1 ? { teamId: c.id } : { clubId: c.id })}
                   className={clsx(
-                    'absolute left-1/2 rounded-2xl border bg-bg-card flex flex-col items-center justify-center cursor-pointer select-none',
+                    'h-full w-full rounded-2xl border bg-bg-card flex flex-col items-center justify-center cursor-pointer select-none',
                     isCenter ? (selected ? 'border-[rgb(var(--sport)/0.7)]' : 'border-line') : 'border-line',
                   )}
                   style={{
-                    width: 220, height: 290, marginLeft: -110, top: '50%', marginTop: -145,
                     transform: `perspective(1000px) translate3d(${tx}px, ${translateY}px, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
                     transformStyle: 'preserve-3d' as any,
-                    opacity: opacityVal, zIndex: zi,
+                    opacity: opacityVal,
                     transition: 'transform 0.4s ease-out, opacity 0.4s ease-out',
                     '--sport': tone.rgb,
                     boxShadow: isCenter && selected ? `0 0 70px -15px ${tone.color}55, 0 24px 60px -20px #000` : undefined,
                   } as CSSProperties}
                 >
                   <div className="drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
-                    <Avatar kind={isF1 ? 'team' : 'club'} seed={c.id} label={c.shortName} size={56} ring={c.color} />
+                    <Avatar kind={isF1 ? 'team' : 'club'} seed={c.id} label={c.shortName} size={56} ring={c.color} src={isF1 ? (c.logo_url ?? f1LogoSrc(c.shortName ?? '')) : clubLogoSrc(c.name)} />
                   </div>
                   <span className={clsx('display text-sm font-bold mt-3 text-center px-2 leading-tight', isCenter ? 'text-slate-100' : 'text-ink-dim')}>{c.name}</span>
                   {rat && (
-                    <div className="mt-2 flex items-center gap-2 text-[10px]">
+                    <div className="mt-2 flex items-center gap-2 text-[12px]">
                       <span className="font-bold text-red-400">{rat.attack}</span>
                       <span className="text-ink-dim">|</span>
                       <span className="font-bold text-blue-400">{rat.midfield}</span>
@@ -2035,17 +2139,18 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
                       <span className="font-bold text-green-400">{rat.defense}</span>
                     </div>
                   )}
-                  <span className="text-[10px] font-bold rounded-full px-2.5 py-0.5 mt-2 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="text-[12px] font-bold rounded-full px-2.5 py-0.5 mt-2 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                     {Math.round((c.budget ?? 0) / 1_000_000)} M€
                   </span>
                 </button>
+                </div>
               );
             })}
           </div>
           </div>
 
           <button
-            onClick={() => { const idx = nationClubs.findIndex((c: any) => c.id === value); const next = idx >= 0 ? ((idx - 1 + nationClubs.length) % nationClubs.length) : 0; onChange(isF1 ? { teamId: nationClubs[next]?.id } : { clubId: nationClubs[next]?.id }); }}
+            onClick={() => { const idx = leagueClubs.findIndex((c: any) => c.id === value); const next = idx >= 0 ? ((idx - 1 + leagueClubs.length) % leagueClubs.length) : 0; onChange(isF1 ? { teamId: leagueClubs[next]?.id } : { clubId: leagueClubs[next]?.id }); }}
             title="Club precedente"
             aria-label="Club precedente"
             className="absolute left-6 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full border border-line bg-bg-card text-ink-muted hover:text-ink hover:bg-bg-elevated hover:border-accent/40 transition-all grid place-items-center z-50"
@@ -2053,7 +2158,7 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
             <img src={ARROW_ICON} alt="arrow" className="w-5 h-5 invert brightness-0 -scale-x-100" />
           </button>
           <button
-            onClick={() => { const idx = nationClubs.findIndex((c: any) => c.id === value); const next = idx >= 0 ? ((idx + 1) % nationClubs.length) : 1; onChange(isF1 ? { teamId: nationClubs[next]?.id } : { clubId: nationClubs[next]?.id }); }}
+            onClick={() => { const idx = leagueClubs.findIndex((c: any) => c.id === value); const next = idx >= 0 ? ((idx + 1) % leagueClubs.length) : 1; onChange(isF1 ? { teamId: leagueClubs[next]?.id } : { clubId: leagueClubs[next]?.id }); }}
             title="Club successivo"
             aria-label="Club successivo"
             className="absolute right-6 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full border border-line bg-bg-card text-ink-muted hover:text-ink hover:bg-bg-elevated hover:border-accent/40 transition-all grid place-items-center z-50"
@@ -2063,7 +2168,7 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
 
           <div className="mt-10 z-10 relative">
             <button
-              onClick={() => value && goForward(3)}
+              onClick={() => value && goForward(4)}
               disabled={!value}
               className="px-10 py-4 rounded-2xl text-lg font-black uppercase tracking-wider transition-all duration-300 hover:scale-105 hover:shadow-2xl disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:scale-100"
               style={{ backgroundColor: tone.color, color: '#0a0a0f', boxShadow: `0 14px 45px -14px ${tone.color}88` }}
@@ -2074,121 +2179,424 @@ function StepFinalFootball({ draft, tone, modeInfo, diffMeta, dossier, comps, co
         </div>
       )}
 
-      {/* ============ SUB-STEP 3: FINAL DOSSIER ============ */}
-      {subStep === 3 && (
-        <div className="flex-1 flex flex-col items-center justify-center animate-rise overflow-y-auto py-4">
-          <div className="w-full max-w-3xl space-y-5">
-            {/* Header */}
-            <div className="rounded-2xl border border-line bg-bg-card shadow-xl overflow-hidden">
-              <div className="relative h-44 flex items-center justify-center overflow-hidden" style={{ background: `linear-gradient(135deg, ${tone.color}1a, transparent 60%)` }}>
-                <span className="absolute inset-0 opacity-20" style={{ background: `radial-gradient(700px circle at 50% 40%, ${tone.color}33, transparent 70%)` }} />
-                <div className="absolute bottom-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${tone.color}88, transparent)` }} />
-                <div className="relative text-center">
-                  <Avatar kind={isF1 ? 'team' : 'club'} seed={selectedItem?.id} label={selectedItem?.shortName} size={72} ring={selectedItem?.color} />
-                  <div className="mt-4 text-2xl font-extrabold tracking-tight">{selectedItem?.name}</div>
-                  <div className="flex items-center justify-center gap-2 mt-1.5">
-                    <span className="text-xs text-amber-300 font-semibold">{'★'.repeat(Math.max(1, Math.min(5, Math.round((selectedItem?.reputation ?? 50) / 20))))}</span>
-                    <span className="text-xs text-ink-dim">{selectedItem?.stadium ?? selectedItem?.country}</span>
-                  </div>
-                  <div className="flex items-center justify-center gap-3 mt-2">
-                    <span className="text-[10px] font-bold rounded-full px-2.5 py-0.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      {Math.round((selectedItem?.budget ?? 0) / 1_000_000)} M€ budget
+      {/* ============ SUB-STEP 3: FINAL DOSSIER — Football (F1 style) ============ */}
+      {subStep === 4 && selectedItem && (() => {
+        const clubColor = (selectedItem.color as string) || tone.color;
+        const stars = Math.max(1, Math.min(5, Math.round((selectedItem.reputation ?? 50) / 20)));
+        const budgetM = Math.round(((selectedItem.budget ?? 0) as number) / 1_000_000);
+        const rat = selectedItem.ratings as { attack: number; midfield: number; defense: number; overall: number } | undefined;
+        const ratingBars = rat ? [
+          { l: 'Attacco', v: rat.attack },
+          { l: 'Centrocampo', v: rat.midfield },
+          { l: 'Difesa', v: rat.defense },
+        ].filter(b => typeof (b as any).v === 'number') as { l: string; v: number }[] : [];
+        const topPlayers: any[] = (selectedItem.topPlayers as any[]) ?? [];
+        const capacity = selectedItem.stadiumCapacity as number | undefined;
+        const leagueLabel = (() => { try { return compName((selectedItem.league as string) ?? '') || (selectedItem.country ? nationName(selectedItem.country) : 'Campionato'); } catch { return selectedItem.league ?? 'Campionato'; } })();
+        const roleLabel = draft.mode === 'football_player' ? (dossier?.subtitle ?? 'Giocatore') : 'Allenatore';
+        const isPlayer = draft.mode === 'football_player';
+        const kpis = [
+          { l: 'Budget', v: `${budgetM}`, u: 'M€', accent: '#34d399', hint: 'Cassa mercato' },
+          { l: 'Rosa', v: rat ? `${rat.overall}` : '—', u: 'OVR', accent: clubColor, hint: rat ? `ATT ${rat.attack} · CEN ${rat.midfield} · DIF ${rat.defense}` : 'Valore complessivo' },
+          { l: 'Reputazione', v: `${selectedItem.reputation ?? '—'}`, u: '/100', accent: '#f2c14e', hint: `${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}` },
+          { l: 'Stadio', v: capacity ? `${Math.round(capacity / 1000)}k` : '—', u: 'posti', accent: '#60a5fa', hint: selectedItem.stadium ?? 'Impianto' },
+        ];
+        const dossierData = dossier;
+        return (
+          <div
+            className={`relative w-full min-h-full max-w-none ${stepAnim}`}
+            style={{ '--sport': tone.rgb, '--team': clubColor } as CSSProperties}
+          >
+            {/* Ambient living background — same as F1 */}
+            <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
+              <div
+                className="absolute -top-24 -left-20 h-[480px] w-[480px] rounded-full blur-3xl animate-glow-breathe"
+                style={{ background: clubColor, opacity: 0.2 }}
+              />
+              <div
+                className="absolute top-[28%] -right-16 h-[400px] w-[400px] rounded-full blur-3xl animate-glow-breathe"
+                style={{ background: tone.color, opacity: 0.12, animationDelay: '1.2s' }}
+              />
+              <div
+                className="absolute top-[62%] left-[20%] h-[360px] w-[360px] rounded-full blur-3xl animate-glow-breathe"
+                style={{ background: clubColor, opacity: 0.1, animationDelay: '2s' }}
+              />
+              <div className="absolute inset-0 opacity-[0.045] grid-pattern" />
+            </div>
+
+            <div className="relative z-10 w-full">
+              {/* Sticky mini toolbar — identical to F1 */}
+              <div className="sticky top-0 z-30 px-4 sm:px-6 md:px-8 py-3 backdrop-blur-md bg-bg/80 border-b border-white/5">
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => { setAnimDir('back'); setSubStep(3); }}
+                    className="group inline-flex items-center gap-2.5 h-11 pl-3 pr-4 rounded-full border border-line bg-bg-card/90 text-sm font-semibold text-ink-muted hover:text-ink hover:bg-bg-elevated hover:border-accent/40 hover:-translate-x-0.5 active:scale-[0.98] transition-all duration-200"
+                  >
+                    <span className="h-7 w-7 rounded-full border border-line bg-bg grid place-items-center group-hover:border-accent/40 group-hover:bg-accent/10 transition-colors">
+                      <img src={ARROW_ICON} alt="" className="w-3.5 h-3.5 invert brightness-0 -scale-x-100 opacity-70 group-hover:opacity-100" />
                     </span>
-                    {selectedItem?.ratings && (
-                      <span className="text-[10px] font-bold rounded-full px-2.5 py-0.5" style={{ backgroundColor: `${tone.color}14`, color: tone.color, border: `1px solid ${tone.color}30` }}>
-                        OVR {(selectedItem.ratings as any).overall}
-                      </span>
-                    )}
+                    Torna alla scelta club
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="hidden sm:inline-flex h-2 w-2 rounded-full animate-soft-pulse"
+                      style={{ background: clubColor }}
+                    />
+                    <span className="text-[12px] font-bold uppercase tracking-[0.18em] text-ink-dim">Dossier</span>
+                    <span className="text-[12px] font-black uppercase tracking-[0.14em] px-2 py-1 rounded-full border" style={{ color: clubColor, borderColor: `${clubColor}44`, backgroundColor: `${clubColor}12` }}>
+                      {selectedItem.shortName}
+                    </span>
                   </div>
                 </div>
               </div>
-              <div className="p-6">
-                {!isF1 && (selectedItem?.topPlayers ?? []).length > 0 && (
-                  <div className="mb-5">
-                    <div className="kicker mb-3">Giocatori chiave</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {(selectedItem.topPlayers as any[]).slice(0, 3).map((p: any) => (
-                        <div key={p.id} className="rounded-xl border border-line-soft bg-bg p-3 text-center">
-                          <span className="h-8 w-8 mx-auto rounded-lg grid place-items-center text-[10px] font-bold" style={{ backgroundColor: `${tone.color}16`, color: tone.color }}>{p.position}</span>
-                          <div className="text-xs font-semibold mt-1.5 truncate">{p.name}</div>
-                          <div className="text-lg font-black tabular-nums mt-0.5" style={{ color: tone.color }}>{p.overall}</div>
+
+              {/* ===== HERO — full bleed (same as F1) ===== */}
+              <section
+                className="relative overflow-hidden border-b animate-rise"
+                style={{
+                  borderColor: `${clubColor}35`,
+                  boxShadow: `0 40px 100px -48px ${clubColor}aa, inset 0 1px 0 rgba(255,255,255,0.06)`,
+                }}
+              >
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background: `
+                      radial-gradient(1000px 420px at 12% -10%, ${clubColor}40, transparent 55%),
+                      radial-gradient(800px 360px at 90% 110%, ${tone.color}18, transparent 50%),
+                      linear-gradient(160deg, #0c1018 0%, #090c12 50%, #07090e 100%)
+                    `,
+                  }}
+                />
+                <div className="absolute inset-0 opacity-[0.06] grid-pattern pointer-events-none" />
+                <div
+                  className="absolute -right-8 top-0 bottom-0 w-[42%] opacity-[0.14] pointer-events-none"
+                  style={{ background: `repeating-linear-gradient(-16deg, transparent, transparent 16px, ${clubColor} 16px, ${clubColor} 17px)` }}
+                />
+                <div className="absolute left-0 top-0 bottom-0 w-1.5" style={{ background: `linear-gradient(180deg, ${clubColor}, ${clubColor}33)` }} />
+                <div className="absolute bottom-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${clubColor}, transparent)` }} />
+
+                <div className="relative px-4 md:px-8 py-10 md:py-14">
+                  <div className="flex flex-col xl:flex-row xl:items-center gap-8 xl:gap-14">
+                    <div className="flex items-start sm:items-center gap-6 min-w-0 flex-1">
+                      <div className="relative shrink-0 animate-float">
+                        <span className="absolute -inset-4 rounded-full blur-2xl animate-glow-breathe" style={{ background: clubColor, opacity: 0.45 }} />
+                        <span className="absolute -inset-1 rounded-[1.35rem] animate-pulse-ring" style={{ border: `2px solid ${clubColor}`, opacity: 0.5 }} />
+                        <div
+                          className="relative rounded-[1.25rem] p-2 bg-black/40 border backdrop-blur-sm"
+                          style={{ borderColor: `${clubColor}66`, boxShadow: `0 16px 50px -16px ${clubColor}` }}
+                        >
+                          <Avatar kind="club" seed={selectedItem.id} label={selectedItem.shortName} size={132} ring={clubColor} src={clubLogoSrc(selectedItem.name)} />
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {isF1 && (selectedItem?.topDrivers ?? []).length > 0 && (
-                  <div className="mb-5">
-                    <div className="kicker mb-3">Piloti</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(selectedItem.topDrivers as any[]).slice(0, 2).map((p: any) => (
-                        <div key={p.id} className="rounded-xl border border-line-soft bg-bg p-3 text-center">
-                          <span className="h-8 w-8 mx-auto rounded-lg grid place-items-center text-[10px] font-bold" style={{ backgroundColor: `${tone.color}16`, color: tone.color }}>{p.position}</span>
-                          <div className="text-xs font-semibold mt-1.5 truncate">{p.name}</div>
-                          <div className="text-lg font-black tabular-nums mt-0.5" style={{ color: tone.color }}>{p.overall}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {selectedItem?.boardExpectations && (
-                  <div className="mb-5">
-                    <div className="kicker mb-3">Obiettivi della dirigenza</div>
-                    <div className="space-y-2">
-                      {[{ key: 'national', label: 'Successo nazionale', expect: selectedItem.boardExpectations.national },{ key: 'financial', label: 'Gestione finanziaria', expect: selectedItem.boardExpectations.financial },{ key: 'youth', label: 'Settore giovanile', expect: selectedItem.boardExpectations.youth }].map(o => (
-                        <div key={o.key} className="flex items-center gap-3 rounded-xl border border-line-soft bg-bg p-3">
-                          <span className={clsx('h-2 w-2 rounded-full', o.expect.priority === 'CRITICAL' ? 'bg-red-500' : o.expect.priority === 'HIGH' ? 'bg-amber-500' : o.expect.priority === 'MEDIUM' ? 'bg-blue-500' : 'bg-emerald-500')} />
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs font-semibold">{o.label}</div>
-                            <div className="text-[11px] text-slate-300 mt-0.5">{o.expect.goal}</div>
-                          </div>
-                          <span className={clsx('text-[9px] font-bold rounded-full px-2.5 py-1 border', o.expect.priority === 'CRITICAL' ? 'text-red-400 bg-red-500/10 border-red-500/30' : o.expect.priority === 'HIGH' ? 'text-amber-400 bg-amber-500/10 border-amber-500/30' : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30')}>
-                            {o.expect.priority === 'CRITICAL' ? 'CRITICA' : o.expect.priority === 'HIGH' ? 'ALTA' : o.expect.priority === 'MEDIUM' ? 'MEDIA' : 'BASSA'}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-3">
+                          <span
+                            className="text-[12px] font-black uppercase tracking-[0.22em] px-3 py-1.5 rounded-full border"
+                            style={{ color: clubColor, borderColor: `${clubColor}55`, backgroundColor: `${clubColor}14` }}
+                          >
+                            Offerta ufficiale
+                          </span>
+                          <span className="text-[12px] font-bold uppercase tracking-wider text-ink-dim px-2.5 py-1.5 rounded-full border border-line bg-bg/40">
+                            {modeInfo.label}
+                          </span>
+                          <span className="text-[12px] font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-full border" style={{ color: diffMeta.color, borderColor: `${diffMeta.color}40`, backgroundColor: `${diffMeta.color}12` }}>
+                            {draft.difficulty}
                           </span>
                         </div>
+                        <h2 className="display text-4xl sm:text-5xl md:text-6xl font-black tracking-tight leading-[0.98] text-slate-50">
+                          {selectedItem.name}
+                        </h2>
+                        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                          <span className="font-black tracking-[0.18em] text-base" style={{ color: clubColor }}>{selectedItem.shortName}</span>
+                          <span className="text-ink-dim">·</span>
+                          <span className="text-slate-300 inline-flex items-center gap-2">
+                            <img
+                              src={`https://flagcdn.com/w40/${String(selectedItem.country ?? 'it').toLowerCase()}.png`}
+                              alt=""
+                              className="h-3.5 w-5 rounded-[2px] object-cover shadow-sm"
+                            />
+                            {countryName(selectedItem.country)}
+                          </span>
+                          <span className="text-ink-dim">·</span>
+                          <span className="text-amber-300 tracking-[0.2em] text-sm" title={`Reputazione ${selectedItem.reputation}`}>
+                            {'★'.repeat(stars)}{'☆'.repeat(5 - stars)}
+                          </span>
+                          <span className="text-ink-dim">·</span>
+                          <span className="text-slate-400 text-xs">{leagueLabel}</span>
+                        </div>
+                        <p className="mt-5 text-base text-slate-300/90 max-w-2xl leading-relaxed">
+                          {isPlayer
+                            ? `Il club ti offre un contratto da titolare. Vestirai la maglia ${selectedItem.shortName} e difenderai i colori del club nella stagione 1.`
+                            : `La dirigenza ti affida la panchina. Rosa, tattica e mercato passano sotto la tua responsabilità.`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      className="xl:w-[300px] shrink-0 rounded-2xl border border-white/10 bg-black/40 backdrop-blur-md p-5 flex flex-col gap-4"
+                      style={{ borderColor: `${clubColor}40` }}
+                    >
+                      <div className="text-[12px] font-bold uppercase tracking-[0.2em] text-ink-dim">Ruolo assegnato</div>
+                      <div>
+                        <div className="display text-2xl font-black text-slate-50 leading-tight">{roleLabel}</div>
+                        <div className="text-base font-bold mt-1.5" style={{ color: clubColor }}>{isPlayer ? (dossierData?.subtitle ?? 'Titolare') : 'Stagione 1 · panchina'}</div>
+                      </div>
+                      <div className="h-px w-full bg-gradient-to-r from-transparent via-white/20 to-transparent" />
+                      <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-3">
+                        <div className="text-[12px] font-bold uppercase tracking-[0.16em] text-ink-dim">Partenza stagione</div>
+                        <div className="mt-1 display text-lg font-black tabular-nums text-slate-100 tracking-wide">
+                          {DEFAULT_SEASON_START}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* ===== KPI STRIP — edge to edge (same as F1) ===== */}
+              <section className="grid grid-cols-2 lg:grid-cols-4 border-b border-line">
+                {kpis.map((k, i) => (
+                  <div
+                    key={k.l}
+                    className={clsx(
+                      'group relative flex flex-col gap-2 bg-bg-card/90 px-5 py-6 md:px-7 md:py-7 min-h-[132px] hover:bg-bg-elevated/50 transition-colors duration-300 border-line',
+                      'border-b lg:border-b-0',
+                      i % 2 === 0 ? 'border-r' : '',
+                      i < 3 ? 'lg:border-r' : 'lg:border-r-0',
+                    )}
+                  >
+                    <div className="absolute inset-x-0 top-0 h-[2px] pointer-events-none" style={{ background: `linear-gradient(90deg, transparent, ${k.accent}, transparent)` }} />
+                    <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full blur-2xl opacity-25 pointer-events-none group-hover:opacity-40 transition-opacity" style={{ background: k.accent }} />
+                    <div className="relative text-[12px] font-bold uppercase tracking-[0.18em] text-ink-dim">{k.l}</div>
+                    <div className="relative flex items-baseline gap-1.5 flex-wrap">
+                      <span className="display text-4xl md:text-5xl font-black tabular-nums leading-none" style={{ color: k.accent }}>{k.v}</span>
+                      <span className="text-xs font-bold text-slate-500">{k.u}</span>
+                    </div>
+                    <div className="relative mt-auto pt-1 text-[13px] leading-snug text-slate-400">{k.hint}</div>
+                  </div>
+                ))}
+              </section>
+
+              {/* ===== LINE-UP — topPlayers (same card language as F1 lineup) ===== */}
+              <section className="border-b border-line bg-bg-card/60 px-4 md:px-8 py-8 md:py-10">
+                <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
+                  <div className="min-w-0">
+                    <div className="kicker">Rosa · Top</div>
+                    <h3 className="display text-2xl md:text-3xl font-black mt-1.5">Giocatori chiave</h3>
+                    <p className="text-sm text-slate-400 mt-2 max-w-xl">I tre profili di riferimento su cui costruire la stagione. OVR e reparto al colpo d’occhio.</p>
+                  </div>
+                  <span className="shrink-0 text-[12px] font-black uppercase tracking-wider px-3 py-1.5 rounded-full border" style={{ color: clubColor, borderColor: `${clubColor}50`, backgroundColor: `${clubColor}14` }}>
+                    {topPlayers.length ? `${Math.min(3, topPlayers.length)} titolari` : 'Rosa da definire'}
+                  </span>
+                </div>
+                {topPlayers.length ? (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5 w-full">
+                    {topPlayers.slice(0, 3).map((p: any) => {
+                      const ovr = p.overall ?? 70;
+                      return (
+                        <div
+                          key={p.id}
+                          className="relative rounded-2xl border bg-bg border-line-soft p-5 md:p-6 min-h-[148px] w-full overflow-hidden hover:border-white/15 transition-colors"
+                        >
+                          <div className="absolute left-0 top-3 bottom-3 w-1 rounded-full" style={{ background: clubColor, opacity: 0.9 }} />
+                          <div className="absolute inset-x-0 top-0 h-px opacity-60" style={{ background: `linear-gradient(90deg, transparent, ${clubColor}66, transparent)` }} />
+                          <div className="flex items-center gap-4">
+                            <span
+                              className="h-14 w-14 rounded-2xl grid place-items-center display text-sm font-black shrink-0 border"
+                              style={{ background: `linear-gradient(145deg, ${clubColor}40, ${clubColor}12)`, color: clubColor, borderColor: `${clubColor}50` }}
+                            >
+                              {p.position}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-dim">{p.position} · titolare</div>
+                              <div className="font-black text-lg md:text-xl truncate mt-1 text-slate-50">{p.name}</div>
+                              <div className="flex items-center gap-2 mt-1.5">
+                                <span className="font-black tabular-nums text-base" style={{ color: clubColor }}>OVR {ovr}</span>
+                                {p.nationality && (
+                                  <img src={`https://flagcdn.com/w40/${String(p.nationality).toLowerCase()}.png`} alt="" className="h-3 w-4 rounded-[2px] object-cover opacity-80" />
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-4 h-2 rounded-full bg-black/30 overflow-hidden border border-white/5 p-0.5">
+                            <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(8, ovr))}%`, background: `linear-gradient(90deg, ${clubColor}aa, ${clubColor})`, boxShadow: `0 0 10px ${clubColor}55` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-line-soft bg-bg/60 p-6 text-sm text-ink-dim">Rosa in aggiornamento — i top player verranno definiti a inizio stagione.</div>
+                )}
+              </section>
+
+              {/* ===== RATING + BOARD — full bleed split (same as F1 car+board) ===== */}
+              <div className="grid lg:grid-cols-5 border-b border-line">
+                {ratingBars.length > 0 && (
+                  <section className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-line bg-bg-card/40 px-4 md:px-8 py-8 md:py-10 animate-rise" style={{ animationDelay: '280ms' }}>
+                    <div className="flex items-end justify-between gap-3 mb-6">
+                      <div>
+                        <div className="kicker">Valutazione rosa</div>
+                        <h3 className="display text-2xl font-black mt-1.5">Profilo tecnico</h3>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">Overall</div>
+                        <div className="display text-3xl font-black tabular-nums" style={{ color: clubColor }}>{rat?.overall ?? '—'}</div>
+                      </div>
+                    </div>
+                    <div className="space-y-4">
+                      {ratingBars.map((b, i) => (
+                        <div key={b.l} className="flex items-center gap-4">
+                          <span className="w-24 text-[13px] font-bold uppercase tracking-wider text-ink-dim shrink-0 text-right">{b.l}</span>
+                          <div className="flex-1 h-3 rounded-full bg-black/40 overflow-hidden border border-white/5">
+                            <div
+                              className="h-full rounded-full animate-bar-fill"
+                              style={{
+                                width: `${Math.min(100, Math.max(8, b.v))}%`,
+                                background: `linear-gradient(90deg, ${clubColor}77, ${clubColor})`,
+                                boxShadow: `0 0 16px ${clubColor}77`,
+                                animationDelay: `${350 + i * 90}ms`,
+                              }}
+                            />
+                          </div>
+                          <span className="w-9 text-right text-sm font-black tabular-nums text-slate-100">{b.v}</span>
+                        </div>
                       ))}
                     </div>
-                  </div>
+                  </section>
                 )}
-                {dossier && (
-                  <div className="pt-4 border-t border-line-soft">
-                    <div className="flex items-center gap-3 mb-4">
-                      <span className="h-12 w-12 rounded-xl grid place-items-center display text-lg font-black" style={{ backgroundColor: `${tone.color}16`, color: tone.color }}>{dossier.initials}</span>
-                      <div>
-                        <div className="font-bold">{dossier.name}</div>
-                        <div className="text-[10px] text-ink-dim">{dossier.subtitle}</div>
-                      </div>
-                      <div className="flex-1" />
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[9px] font-semibold rounded-full px-2 py-0.5" style={{ color: tone.color, backgroundColor: `${tone.color}14`, border: `1px solid ${tone.color}30` }}>{tone.name}</span>
-                        <span className="text-[9px] font-semibold rounded-full px-2 py-0.5" style={{ color: tone.color, backgroundColor: `${tone.color}14`, border: `1px solid ${tone.color}30` }}>{modeInfo.label}</span>
-                        <span className="text-[9px] font-semibold rounded-full px-2 py-0.5" style={{ color: diffMeta.color, backgroundColor: `${diffMeta.color}14`, border: `1px solid ${diffMeta.color}30` }}>{draft.difficulty}</span>
-                      </div>
+
+                {selectedItem.boardExpectations && (
+                  <section className={clsx('bg-bg-card/30 px-4 md:px-8 py-8 md:py-10 animate-rise', ratingBars.length > 0 ? 'lg:col-span-2' : 'lg:col-span-5')} style={{ animationDelay: '320ms' }}>
+                    <div className="kicker mb-1">Dirigenza</div>
+                    <h3 className="display text-2xl font-black mb-5">Obiettivi di stagione</h3>
+                    <div className="space-y-3">
+                      {[
+                        { key: 'national', label: 'Successo nazionale', expect: selectedItem.boardExpectations.national },
+                        { key: 'financial', label: 'Gestione finanziaria', expect: selectedItem.boardExpectations.financial },
+                        { key: 'youth', label: 'Settore giovanile', expect: selectedItem.boardExpectations.youth },
+                      ].map((o, i) => {
+                        const prio = (o.expect.priority as string);
+                        const prioMeta =
+                          prio === 'CRITICAL' ? { t: 'Critica', c: '#f87171', bg: 'rgba(248,113,113,0.12)', b: 'rgba(248,113,113,0.35)' } :
+                          prio === 'HIGH' ? { t: 'Alta', c: '#fbbf24', bg: 'rgba(251,191,36,0.12)', b: 'rgba(251,191,36,0.35)' } :
+                          prio === 'MEDIUM' ? { t: 'Media', c: '#60a5fa', bg: 'rgba(96,165,250,0.12)', b: 'rgba(96,165,250,0.35)' } :
+                          { t: 'Bassa', c: '#34d399', bg: 'rgba(52,211,153,0.12)', b: 'rgba(52,211,153,0.35)' };
+                        return (
+                          <div
+                            key={o.key}
+                            className="rounded-xl border border-line-soft bg-bg/70 p-4 hover:border-white/10 transition-colors animate-rise"
+                            style={{ animationDelay: `${360 + i * 70}ms` }}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <span className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">{o.label}</span>
+                              <span
+                                className="text-[12px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border"
+                                style={{ color: prioMeta.c, backgroundColor: prioMeta.bg, borderColor: prioMeta.b }}
+                              >
+                                {prioMeta.t}
+                              </span>
+                            </div>
+                            <div className="text-sm font-semibold text-slate-100 leading-snug">{o.expect.goal}</div>
+                          </div>
+                        );
+                      })}
                     </div>
-                    <label className="text-[10px] font-semibold uppercase tracking-wider text-ink-dim block mb-1">Nome carriera</label>
-                    <input className="input text-sm" defaultValue={draft.careerName} placeholder={suggestCareerName(draft)} onChange={e => onChange({ careerName: e.target.value })} />
-                  </div>
+                  </section>
                 )}
               </div>
-            </div>
 
-            {/* Actions */}
-            <div className="flex justify-between items-center">
-              <button onClick={() => { setAnimDir('back'); setSubStep(2); }} className="text-xs text-slate-300 hover:text-ink transition-colors flex items-center gap-1">
-                ← Torna alla scelta club
-              </button>
-              <button
-                onClick={() => onFinish()}
-                disabled={busy || !canFinish(draft)}
-                className="px-10 py-4 rounded-2xl text-lg font-black uppercase tracking-wider transition-all duration-300 hover:scale-105 hover:shadow-2xl disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:scale-100"
-                style={{ backgroundColor: '#22c55e', color: '#0a0a0f', boxShadow: '0 14px 44px -14px #22c55e88' }}
+              {/* ===== SIGNATORY + CTA — full bleed footer (same as F1) ===== */}
+              <section
+                className="relative overflow-hidden animate-rise px-4 md:px-8 py-8 md:py-12"
+                style={{
+                  animationDelay: '380ms',
+                  background: `linear-gradient(135deg, ${clubColor}14, transparent 45%), linear-gradient(180deg, rgba(12,16,24,0.98), rgba(8,10,16,1))`,
+                  boxShadow: `inset 0 1px 0 ${clubColor}33`,
+                }}
               >
-                {busy ? 'Creazione in corso…' : '📝 Firma il contratto e inizia carriera'}
-              </button>
+                <div className="absolute inset-0 opacity-[0.05] grid-pattern pointer-events-none" />
+                <div className="absolute left-0 top-0 bottom-0 w-1" style={{ background: `linear-gradient(180deg, ${clubColor}, transparent)` }} />
+                <div className="relative grid lg:grid-cols-2 gap-8 lg:gap-12 items-center">
+                  {dossierData && (
+                    <div className="space-y-5">
+                      <div className="kicker">Firmatario</div>
+                      <div className="flex items-center gap-4">
+                        <span
+                          className="h-16 w-16 rounded-2xl grid place-items-center display text-xl font-black shrink-0"
+                          style={{
+                            background: `linear-gradient(145deg, ${tone.color}40, ${tone.color}12)`,
+                            color: tone.color,
+                            border: `1px solid ${tone.color}50`,
+                          }}
+                        >
+                          {dossierData.initials}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-black text-2xl truncate text-slate-50">{dossierData.name}</div>
+                          <div className="text-sm text-ink-dim mt-0.5">{dossierData.subtitle} · {roleLabel}</div>
+                          <div className="flex flex-wrap gap-1.5 mt-2.5">
+                            <span className="text-[12px] font-semibold rounded-full px-2.5 py-1" style={{ color: tone.color, backgroundColor: `${tone.color}14`, border: `1px solid ${tone.color}30` }}>{tone.name}</span>
+                            <span className="text-[12px] font-semibold rounded-full px-2.5 py-1" style={{ color: diffMeta.color, backgroundColor: `${diffMeta.color}14`, border: `1px solid ${diffMeta.color}30` }}>{draft.difficulty}</span>
+                            <span className="text-[12px] font-semibold rounded-full px-2.5 py-1 border border-line text-ink-dim">{selectedItem.shortName} · {leagueLabel}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[12px] font-bold uppercase tracking-[0.16em] text-ink-dim block mb-2">
+                          Nome carriera
+                        </label>
+                        <input
+                          className="input text-sm"
+                          defaultValue={draft.careerName}
+                          placeholder={suggestCareerName(draft)}
+                          onChange={e => onChange({ careerName: e.target.value })}
+                        />
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed max-w-md">
+                        Firmando accetti il contratto con <span className="text-slate-200 font-semibold">{selectedItem.name}</span>.
+                        La carriera parte da {DEFAULT_SEASON_START}.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col items-stretch sm:items-end gap-4 lg:pl-6">
+                    <div className="text-left sm:text-right w-full">
+                      <div className="text-[12px] font-bold uppercase tracking-[0.2em] text-ink-dim">Pronto a firmare</div>
+                      <div className="text-lg md:text-xl font-bold text-slate-100 mt-1">
+                        {dossierData?.name ?? 'Il tuo personaggio'}
+                        <span className="text-ink-dim font-medium"> → </span>
+                        <span style={{ color: clubColor }}>{selectedItem.name}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onFinish()}
+                      disabled={busy || !canFinish(draft)}
+                      className="group relative overflow-hidden w-full sm:w-auto px-10 py-5 rounded-2xl text-lg md:text-xl font-black uppercase tracking-[0.12em] transition-all duration-300 hover:scale-[1.03] active:scale-[0.99] disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:scale-100 animate-soft-pulse"
+                      style={{
+                        background: `linear-gradient(135deg, ${clubColor}, ${clubColor}cc)`,
+                        color: '#0a0a0f',
+                        boxShadow: `0 20px 56px -16px ${clubColor}bb`,
+                      }}
+                    >
+                      <span className="pointer-events-none absolute inset-0 overflow-hidden">
+                        <span
+                          className="absolute inset-y-0 w-1/3 -skew-x-12 bg-white/30 animate-sheen"
+                          style={{ left: 0 }}
+                        />
+                      </span>
+                      <span className="relative">{busy ? 'Creazione in corso…' : 'Firma il contratto'}</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
@@ -2335,7 +2743,10 @@ function buildSetupFromDraft(draft: Draft): CareerSetup | null {
       nationality: draft.fpNationality,
       age: draft.fpAge,
       position: draft.fpPosition,
+      secondaryPos: draft.fpSecondaryPos,
       foot: draft.fpFoot,
+      weakFoot: draft.fpWeakFoot,
+      shirtName: draft.fpShirtName,
       attrs: draft.fpAttrs,
     });
     return { sport: 'football', mode: 'football_player', ...common, player, clubId: draft.clubId };
@@ -2348,6 +2759,8 @@ function buildSetupFromDraft(draft: Draft): CareerSetup | null {
       lastName: draft.fdLast ?? 'Rossi',
       nationality: draft.fdNationality,
       number: draft.fdNumber,
+      code: draft.fdCode,
+      drivingStyle: (draft.fdDrivingStyle as F1DrivingStyle) ?? 'balanced',
       attrs: draft.fdAttrs,
     });
     return { sport: 'f1', mode: 'f1_driver', ...common, driver, teamId: draft.teamId, replaceSeat: draft.fdReplaceSeat };
@@ -2373,6 +2786,8 @@ function buildSetupFromDraft(draft: Draft): CareerSetup | null {
       nationality: draft.tpNationality,
       age: draft.tpAge,
       hand: (draft.tpHand as 'L' | 'R') || 'R',
+      backhand: (draft.tpBackhand as 'one' | 'two') || 'two',
+      nickname: draft.tpNickname,
       attrs: draft.tpAttrs,
     });
     return { sport: 'tennis', mode: 'tennis_player', ...common, player };

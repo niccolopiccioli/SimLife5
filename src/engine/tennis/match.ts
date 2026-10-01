@@ -51,7 +51,8 @@ function pointWinProbability(server: TennisPlayer, returner: TennisPlayer, surfa
     sT.smash * 0.07 +
     sT.volley * 0.05 +
     sSurf * 0.20 +
-    styleSrv;
+    styleSrv +
+    leftyServeEdge(server, returner);
 
   // Returner's defensive performance
   const ret =
@@ -61,7 +62,9 @@ function pointWinProbability(server: TennisPlayer, returner: TennisPlayer, surfa
     rT.volley * 0.08 +
     rSurf * 0.18 +
     returner.physical.speed * 0.10 +
-    styleRet;
+    styleRet +
+    leftyReturnEdge(returner, server) +
+    backhandSurfaceEdge(returner, surface);
 
   const serverFormAdj = (server.form * 1.0 + (server.morale - 60) * 0.07 - server.fatigue * 0.05) / 50;
   const returnerFormAdj = (returner.form * 1.0 + (returner.morale - 60) * 0.07 - returner.fatigue * 0.05) / 50;
@@ -86,6 +89,7 @@ function pointWinProbability(server: TennisPlayer, returner: TennisPlayer, surfa
     (skillGap / 220) +
     (serverFormAdj - returnerFormAdj) * 0.10 +
     (clutchServer - clutchReturner) +
+    (surfaceMomentum(server, surface) - surfaceMomentum(returner, surface)) +
     wxBias +
     noise;
   return clamp(p, 0.20, 0.92);
@@ -105,6 +109,38 @@ function styleReturnBias(style: TennisStyle, surface: Surface): number {
   if (style === 'aggressive_baseline') return 2;
   if (style === 'serve_volley' || style === 'big_server') return -2;
   return 0;
+}
+
+function leftyServeEdge(server: TennisPlayer, returner: TennisPlayer): number {
+  if (server.dominantHand === 'L' && returner.dominantHand !== 'L') return 1.2;
+  return 0;
+}
+
+function leftyReturnEdge(returner: TennisPlayer, server: TennisPlayer): number {
+  if (returner.dominantHand === 'L' && server.dominantHand !== 'L') return 0.8;
+  return 0;
+}
+
+function backhandSurfaceEdge(p: TennisPlayer, surface: Surface): number {
+  if (p.backhand === 'one') {
+    if (surface === 'grass') return 1.0;
+    if (surface === 'clay') return 0.6;
+    return -1.2;
+  }
+  return surface === 'hard' ? 0.8 : 0;
+}
+
+/**
+ * Surface momentum: recent results on this surface feed the next match.
+ * A player running hot on clay gets a real edge; a slump costs points.
+ * Needs a small sample (5+ matches) before it counts.
+ */
+export function surfaceMomentum(p: TennisPlayer, surface: Surface): number {
+  const m = p.seasonStats?.surfaceMatches?.[surface] ?? 0;
+  if (m < 5) return 0;
+  const w = p.seasonStats?.surfaceWins?.[surface] ?? 0;
+  const pct = clamp((w / m - 0.5) * 2, -1, 1);
+  return pct * 0.035;
 }
 
 export function emptyMatchStats(): TennisMatchStats {

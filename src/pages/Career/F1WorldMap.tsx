@@ -223,7 +223,7 @@ export function F1WorldMap({
     <div className="f1-desk overflow-hidden" style={{ opacity: fade, pointerEvents: diving ? 'none' : undefined }}>
       <div className="f1-hud">
         <div className="min-w-0">
-          <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/35">
+          <div className="text-[12px] font-black uppercase tracking-[0.18em] text-white/35">
             Mappa mondiale
           </div>
           <div className="display text-lg font-black text-white leading-none mt-1">
@@ -239,7 +239,7 @@ export function F1WorldMap({
           href="https://simplemaps.com/resources/svg-world"
           target="_blank"
           rel="noreferrer"
-          className="text-[10px] font-black uppercase tracking-[0.14em] text-white/30 hover:text-white/60 shrink-0"
+          className="text-[12px] font-black uppercase tracking-[0.14em] text-white/30 hover:text-white/60 shrink-0"
         >
           Simplemaps
         </a>
@@ -259,7 +259,7 @@ export function F1WorldMap({
         {paths && paths.length > 0 && (
           <svg
             viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
-            className="w-full h-auto max-h-[min(62vh,560px)]"
+            className="w-full h-auto max-h-[260px]"
             role="img"
             aria-label="Mappa mondiale dei Grand Prix"
           >
@@ -316,7 +316,7 @@ export function F1WorldMap({
               key={tracks[i].name}
               type="button"
               onClick={() => onPick(i)}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-black uppercase tracking-wide ${
+              className={`rounded-lg px-2.5 py-1 text-[13px] font-black uppercase tracking-wide ${
                 i === selected ? 'bg-accent text-white' : 'bg-white/5 text-white/60 hover:text-white'
               }`}
             >

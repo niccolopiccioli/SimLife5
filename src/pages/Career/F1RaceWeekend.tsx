@@ -26,8 +26,10 @@ import { countryName, formatLapTime } from '@/lib/util/format';
 import { Rng } from '@/lib/util/rng';
 import {
   getRaceWeekend, startRaceWeekend, runQualifying, runSprint, runRace, clearRaceWeekend, findNextRace,
-  startLiveRace, advanceRaceLaps, setRaceWeekend, runPractice, setWeekendSetup,
+  startLiveRace, advanceRaceLaps, setRaceWeekend, runPractice, setWeekendSetup, confirmWeekendSetup,
+  hasRaceStrategy,
 } from '@/engine/f1/raceWeekend';
+import { Modal } from '@/components/ui/Tabs';
 import {
   type F1CarSetup, type F1Downforce, type F1Balance,
   downforceLabel, balanceLabel, setupDeltaSeconds, idealSetup,
@@ -73,6 +75,8 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
   const [qualiSess, setQualiSess] = useState<'off' | 'q1' | 'q2' | 'q3' | 'pole'>('off');
   const [qualiTick, setQualiTick] = useState(0);
   const [focusLeaders, setFocusLeaders] = useState(false);
+  const [showSetupModal, setShowSetupModal] = useState(false);
+  const [showRaceStratModal, setShowRaceStratModal] = useState(false);
   const updateActiveLive = useGameStore(s => s.updateActiveLive);
   const live = save.sport === 'f1' && save.f1 ? getRaceWeekend(save) : null;
   const next = save.sport === 'f1' && save.f1 ? findNextRace(save) : null;
@@ -174,6 +178,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
       id: row.driverId,
       pos: row.pos,
       lastName: found?.d.lastName ?? '?',
+      code: found?.d.code,
       color: found?.team.color ?? '#888',
       gap: row.gap,
       interval: row.interval,
@@ -193,6 +198,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
       id: q.driverId,
       pos: q.gridPos,
       lastName: found?.d.lastName ?? '?',
+      code: found?.d.code,
       color: found?.team.color ?? '#888',
       q1: q.q1,
       q2: q.q2,
@@ -207,6 +213,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
       id: f.driverId,
       pos: f.pos,
       lastName: found?.d.lastName ?? '?',
+      code: found?.d.code,
       color: found?.team.color ?? '#888',
       status: f.status === 'dnf' ? 'dnf' : 'finished',
       isMine: isMine(f.driverId),
@@ -221,6 +228,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
       id: f.driverId,
       pos: f.pos,
       lastName: found?.d.lastName ?? '?',
+      code: found?.d.code,
       color: found?.team.color ?? '#888',
       status: 'finished',
       isMine: isMine(f.driverId),
@@ -331,8 +339,8 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
 
   if (!live && next && circuit) {
     return (
-      <div className="f1-desk overflow-hidden">
-        <div className="relative min-h-[420px]">
+      <div className="f1-desk overflow-hidden flex flex-col flex-1 min-h-0 pb-2 mb-6 mx-1 xl:mx-2 rounded-2xl border border-white/5">
+        <div className="relative flex-1 min-h-0 flex flex-col">
           <div className="absolute inset-0 opacity-80">
             <F1Track
               cars={[]}
@@ -347,12 +355,12 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
             />
           </div>
           <div className="absolute inset-0 bg-gradient-to-t from-[#07080c] via-[#07080c]/75 to-transparent" />
-          <div className="relative p-6 sm:p-9 flex flex-col justify-end min-h-[420px] gap-6">
+          <div className="relative p-6 sm:p-10 flex flex-col justify-end flex-1 min-h-[620px] xl:min-h-[700px] gap-6">
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-3">
                 <span className="broadcast-live">WEEKEND</span>
                 {next.sprint && <Badge tone="warn">Sprint</Badge>}
-                <span className="text-[10px] uppercase tracking-[0.18em] text-white/40 font-black">
+                <span className="text-[12px] uppercase tracking-[0.18em] text-white/40 font-black">
                   Round {next.round} · {dateLabel(next.date)}
                 </span>
               </div>
@@ -361,27 +369,25 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
                 {countryName(circuit.country)} · {circuit.laps} giri · {circuit.lengthKm} km · {circuit.type}
               </p>
             </div>
-            <div className={`grid gap-3 ${next.sprint ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-              <div className="rounded-2xl border border-white/10 bg-black/45 px-4 py-3 backdrop-blur-sm">
-                <div className="text-[9px] font-black uppercase tracking-[0.18em] text-accent">Qualifiche</div>
-                <div className="mt-1 display text-xl font-black text-white">Q1 · Q2 · Q3</div>
-                <div className="text-[11px] text-white/40">Knockout · pole</div>
+            <div className={`grid gap-3 items-center ${next.sprint ? 'grid-cols-1 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'}`}>
+              <div className="rounded-2xl border border-white/10 bg-black/45 px-6 py-4 backdrop-blur-sm text-center flex flex-col items-center justify-center min-w-[180px]">
+                <div className="text-[10px] font-black uppercase tracking-[0.18em] text-accent text-center">Qualifiche</div>
+                <div className="mt-1 display text-xl font-black text-white text-center">Q1 · Q2 · Q3</div>
+                <div className="text-[13px] text-white/40 text-center">Knockout · pole</div>
               </div>
               {next.sprint && (
-                <div className="rounded-2xl border border-white/10 bg-black/45 px-4 py-3 backdrop-blur-sm">
-                  <div className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-300">Sprint</div>
-                  <div className="mt-1 display text-xl font-black text-white">Punti 8→1</div>
-                  <div className="text-[11px] text-white/40">Gara corta</div>
+                <div className="rounded-2xl border border-white/10 bg-black/45 px-6 py-4 backdrop-blur-sm text-center flex flex-col items-center justify-center min-w-[180px]">
+                  <div className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300 text-center">Sprint</div>
+                  <div className="mt-1 display text-xl font-black text-white text-center">Punti 8→1</div>
+                  <div className="text-[13px] text-white/40 text-center">Gara corta</div>
                 </div>
               )}
-              <div className="rounded-2xl border border-white/10 bg-black/45 px-4 py-3 backdrop-blur-sm">
-                <div className="text-[9px] font-black uppercase tracking-[0.18em] text-white/40">Gran Premio</div>
-                <div className="mt-1 display text-xl font-black text-white">{circuit.laps} giri</div>
-                <div className="text-[11px] text-white/40">{circuit.lengthKm} km · {countryName(circuit.country)}</div>
+              <div className="rounded-2xl border border-white/10 bg-black/45 px-6 py-4 backdrop-blur-sm text-center flex flex-col items-center justify-center min-w-[180px]">
+                <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/40 text-center">Gran Premio</div>
+                <div className="mt-1 display text-xl font-black text-white text-center">{circuit.laps} giri</div>
+                <div className="text-[13px] text-white/40 text-center">{circuit.lengthKm} km · {countryName(circuit.country)}</div>
               </div>
-            </div>
-            <div>
-              <Button variant="primary" onClick={() => updateActive(s => { startRaceWeekend(s); })}>Apri weekend</Button>
+              <div className="flex sm:justify-end"><Button variant="primary" className="px-8 py-3.5 text-base font-black tracking-wide lg:px-10 lg:py-4 lg:text-lg" onClick={() => updateActive(s => { startRaceWeekend(s); })}>Apri weekend</Button></div>
             </div>
           </div>
         </div>
@@ -395,8 +401,8 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
   const showTrack = racing || live.phase === 'race_done' || live.phase === 'quali_done' || live.phase === 'sprint_done' || live.phase === 'pre' || live.phase === 'practice_done';
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_18.5rem] gap-4">
-      <div className="f1-desk">
+    <div className="flex flex-col xl:flex-row gap-2 flex-1 min-h-0 overflow-hidden pb-2 mb-6 mx-1 xl:mx-2">
+      <div className="f1-desk flex flex-col flex-1 min-h-0 max-h-[88vh] xl:max-h-[82vh] overflow-hidden xl:overflow-hidden">
         <div className="f1-hud">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -413,7 +419,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
                               : racing ? `GP · ${flagWord}`
                                 : 'Bandiera a scacchi'}
               </Badge>
-              <span className="text-[10px] uppercase tracking-[0.14em] text-white/35 font-bold">
+              <span className="text-[12px] uppercase tracking-[0.14em] text-white/35 font-bold">
                 {weatherLabel(live.weather)}
                 {live.myGrid ? ` · Griglia P${live.myGrid}` : ''}
                 {live.myFinish ? ` · Arrivo P${live.myFinish}` : ''}
@@ -436,7 +442,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
                 </div>
               </>
             ) : (
-              <div className="text-[11px] uppercase tracking-[0.16em] text-white/35 font-black">
+              <div className="text-[13px] uppercase tracking-[0.16em] text-white/35 font-black">
                 Round {live.round}
               </div>
             )}
@@ -451,7 +457,9 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
           />
         )}
 
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {showTrack && (
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
           <F1Track
             cars={carsForTrack}
             currentLap={qualiAnimating ? 2 : (lr?.currentLap ?? 0)}
@@ -476,38 +484,38 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
               });
             }}
           />
-        )}
-
-        {(live.phase === 'pre' || live.phase === 'practice_done') && (
-          <div className="p-5 sm:p-6 grid gap-5 sm:grid-cols-2">
-            <F1SessionProgram steps={sessionSteps} />
-            <SetupDesk
-              setup={live.setup ?? { downforce: 'medium', balance: 'neutral' }}
-              recommended={live.recommendedSetup ?? (circuit ? idealSetup(circuit) : undefined)}
-              circuit={circuit}
-              weather={live.practiceWeather ?? live.weather}
-              onChange={setup => updateActive(s => { setWeekendSetup(s, setup); })}
-            />
           </div>
         )}
 
-        {(live.phase === 'quali_done' || live.phase === 'sprint_done') && qualiSess === 'off' && (
-          <F1StartLights armed />
+
+        {(live.phase === 'quali_done' || live.phase === 'sprint_done') && !hasRaceStrategy(save) && (
+          <div className="mx-5 mb-4 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="text-sm">
+              <div className="font-black text-red-200">Strategia gara richiesta</div>
+              <div className="text-xs text-red-200/70">Scegli piano pit, gomme di partenza e aggressività prima del via.</div>
+            </div>
+            <Button variant="primary" onClick={() => setShowRaceStratModal(true)}>Configura strategia</Button>
+          </div>
         )}
 
-        <F1PitWall>
+
+
+        <div className="shrink-0 mb-4"><F1PitWall>
           {live.phase === 'pre' && (
             <>
-              <Button variant="primary" onClick={() => updateActive(s => { runPractice(s, new Rng(`${s.id}:fp:${live.round}`)); })}>
-                Simula prove
-              </Button>
-              <Button variant="ghost" onClick={() => {
-                updateActive(s => { runQualifying(s, new Rng(`${s.id}:quali:${live.round}`)); });
-                setQualiSess('q1');
-                setQualiTick(0);
-              }}>
-                Salta alle quali
-              </Button>
+              {!live.setupConfirmed ? (
+                <>
+                  <Button variant="primary" onClick={() => setShowSetupModal(true)}>Conferma setup</Button>
+                  <span className="text-xs text-amber-200/70 hidden sm:inline">Obbligatorio prima delle prove</span>
+                </>
+              ) : (
+                <Button variant="primary" onClick={() => updateActive(s => { runPractice(s, new Rng(`${s.id}:fp:${live.round}`)); })}>
+                  Simula prove libere
+                </Button>
+              )}
+              {!live.setupConfirmed && (
+                <Button variant="ghost" disabled title="Conferma il setup prima">Salta alle quali</Button>
+              )}
             </>
           )}
           {live.phase === 'practice_done' && (
@@ -516,28 +524,37 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
               setQualiSess('q1');
               setQualiTick(0);
             }}>
-              Simula qualifiche
+              Guarda qualifiche (Q1→Q3 live)
             </Button>
           )}
           {live.phase === 'quali_done' && live.isSprintWeekend && (
             <>
               <Button variant="primary" onClick={() => updateActive(s => { runSprint(s, new Rng(`${s.id}:sprint:${live.round}`)); })}>
-                Simula Sprint
+                Guarda Sprint live
               </Button>
-              <Button variant="ghost" onClick={() => updateActive(s => { runRace(s, new Rng(`${s.id}:race:${live.round}`)); })}>Sprint + GP</Button>
+              <span className="text-xs text-ink-muted hidden sm:inline">La gara partirà dopo lo Sprint</span>
             </>
           )}
           {((live.phase === 'quali_done' && !live.isSprintWeekend) || live.phase === 'sprint_done') && (
             <>
-              <Button variant="subtle" onClick={bumpAgro}>Strategia aggressiva</Button>
-              <Button variant="primary" onClick={() => {
-                updateActive(s => { startLiveRace(s, new Rng(`${s.id}:live:${live.round}`)); });
-                setAutoPlay(true);
-              }}>Via al GP</Button>
-              <Button variant="subtle" onClick={() => updateActive(s => {
-                startLiveRace(s, new Rng(`${s.id}:live:${live.round}`));
-              })}>Manuale</Button>
-              <Button variant="ghost" onClick={() => updateActive(s => { runRace(s, new Rng(`${s.id}:race:${live.round}`)); })}>Simula tutto</Button>
+              {!hasRaceStrategy(save) ? (
+                <>
+                  <Button variant="primary" onClick={() => setShowRaceStratModal(true)}>Scegli strategia gara</Button>
+                  <span className="text-xs text-red-200/70 hidden sm:inline">Obbligatoria prima del via</span>
+                </>
+              ) : (
+                <>
+                  <Button variant="subtle" onClick={bumpAgro}>+ Aggressività</Button>
+                  <Button variant="primary" onClick={() => {
+                    const ok = updateActive(s => { const r = startLiveRace(s, new Rng(`${s.id}:live:${live.round}`)); return r; });
+                    void ok;
+                    setAutoPlay(true);
+                  }}>Via al GP — guarda la diretta</Button>
+                  <Button variant="subtle" onClick={() => updateActive(s => {
+                    startLiveRace(s, new Rng(`${s.id}:live:${live.round}`));
+                  })}>Via manuale</Button>
+                </>
+              )}
             </>
           )}
           {racing && (
@@ -558,7 +575,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
                       onClick={() => setAutoSpeed(sp)}
                       title={sp === 1 ? `Tempo reale · ${formatLapTime(lapSec)} / giro` : `${sp}× · ${formatLapTime(lapSec / sp)} / giro`}
                       className={clsx(
-                        'w-[2.55rem] rounded-lg px-1 py-1 text-[11px] font-bold tabular-nums transition-colors',
+                        'w-[2.55rem] rounded-lg px-1 py-1 text-[13px] font-bold tabular-nums transition-colors',
                         autoSpeed === sp ? 'bg-accent text-white shadow-sm' : 'text-white/45 hover:text-white hover:bg-white/5',
                       )}
                     >
@@ -566,7 +583,7 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
                     </button>
                   ))}
                 </div>
-                <span className="w-full text-center text-[10px] font-bold uppercase tracking-wider text-white/35 tabular-nums">
+                <span className="w-full text-center text-[12px] font-bold uppercase tracking-wider text-white/35 tabular-nums">
                   {autoSpeed === 1 ? 'tempo reale' : `${autoSpeed}×`} · {formatLapTime(lapSec / autoSpeed)}
                 </span>
               </div>
@@ -589,14 +606,29 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
           {live.phase === 'race_done' && (
             <Button variant="primary" onClick={() => updateActive(s => clearRaceWeekend(s))}>Chiudi weekend</Button>
           )}
-        </F1PitWall>
+        </F1PitWall></div>
 
-        {radioLines.length > 0 && (racing || live.phase === 'race_done') && (
-          <F1RadioTicker lines={radioLines} />
-        )}
+        <SetupConfirmModal open={showSetupModal} onClose={() => setShowSetupModal(false)} live={live} circuit={circuit} weather={live.practiceWeather ?? live.weather} updateActive={updateActive} />
+        <RaceStrategyModal open={showRaceStratModal} onClose={() => setShowRaceStratModal(false)} save={save} updateActive={updateActive} />
+        </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="xl:w-[24rem] xl:shrink-0 flex flex-col gap-2 xl:overflow-hidden xl:overflow-x-hidden min-h-0 xl:pr-1 xl:ml-1">
+        {live.phase === 'pre' && !live.setupConfirmed && (
+          <div className="shrink-0 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="text-sm"><div className="font-black text-amber-200">Setup richiesto</div><div className="text-xs text-amber-200/70">Conferma carico e bilanciamento prima delle prove libere. Avvicinati all'ideale per non perdere decimi.</div></div><button onClick={() => setShowSetupModal(true)} className="btn btn-primary select-none shrink-0">Scegli setup</button>
+          </div>
+        )}
+        {(live.phase === 'pre' || live.phase === 'practice_done') && (
+          <div className="flex-1 min-h-0 p-3 xl:p-4 flex flex-col gap-3 overflow-hidden bg-black/20 rounded-2xl border border-white/5">
+            <ol className="space-y-2 w-full flex-1 flex flex-col justify-between">
+              <li className="flex items-center gap-3 flex-1"><span className="h-2.5 w-2.5 rounded-full shrink-0 bg-accent shadow-[0_0_12px_rgb(var(--acc))]"></span><div className="min-w-0 flex-1 w-full"><div className="text-sm font-black uppercase tracking-wide text-white w-full">Prove</div><div className="text-[13px] text-white/35 w-full">Setup · giro cronometrato</div></div><span className="text-[10px] font-black tracking-[0.16em] text-accent">ORA</span></li>
+              <li className="flex items-center gap-3 flex-1"><span className="h-2.5 w-2.5 rounded-full shrink-0 bg-white/15"></span><div className="min-w-0 flex-1 w-full"><div className="text-sm font-black uppercase tracking-wide text-white/60 w-full">Qualifiche</div><div className="text-[13px] text-white/35 w-full">Q1 · Q2 · Q3 knockout</div></div></li>
+              <li className="flex items-center gap-3 flex-1"><span className="h-2.5 w-2.5 rounded-full shrink-0 bg-white/15"></span><div className="min-w-0 flex-1 w-full"><div className="text-sm font-black uppercase tracking-wide text-white/60 w-full">Gran Premio</div><div className="text-[13px] text-white/35 w-full">{circuit.laps} giri · {circuit.lengthKm} km</div></div></li>
+            </ol>
+            <div className="text-sm text-white/55 space-y-3"><p>Carico e bilanciamento restano fino alle quali. Un errore sul tracciato costa decimi.</p><div><div className="text-[12px] font-black uppercase tracking-[0.16em] text-white/30 mb-1.5">Carico aerodinamico</div><div className="flex gap-1.5"><button type="button" onClick={() => updateActive(s => setWeekendSetup(s, { downforce: 'low', balance: live.setup?.balance ?? 'neutral' }))} className={clsx('btn flex-1', live.setup?.downforce==='low' ? 'btn-primary':'btn-subtle')}>Basso</button><button type="button" onClick={() => updateActive(s => setWeekendSetup(s, { downforce: 'medium', balance: live.setup?.balance ?? 'neutral' }))} className={clsx('btn flex-1', (live.setup?.downforce ?? 'medium')==='medium' ? 'btn-primary':'btn-subtle')}>Medio</button><button type="button" onClick={() => updateActive(s => setWeekendSetup(s, { downforce: 'high', balance: live.setup?.balance ?? 'neutral' }))} className={clsx('btn flex-1', live.setup?.downforce==='high' ? 'btn-primary':'btn-subtle')}>Alto</button></div></div><div><div className="text-[12px] font-black uppercase tracking-[0.16em] text-white/30 mb-1.5">Bilanciamento</div><div className="flex gap-1.5"><button type="button" onClick={() => updateActive(s => setWeekendSetup(s, { downforce: live.setup?.downforce ?? 'medium', balance: 'oversteer' }))} className={clsx('btn flex-1', live.setup?.balance==='oversteer' ? 'btn-primary':'btn-subtle')}>Sovrasterzo</button><button type="button" onClick={() => updateActive(s => setWeekendSetup(s, { downforce: live.setup?.downforce ?? 'medium', balance: 'neutral' }))} className={clsx('btn flex-1', (live.setup?.balance ?? 'neutral')==='neutral' ? 'btn-primary':'btn-subtle')}>Neutro</button><button type="button" onClick={() => updateActive(s => setWeekendSetup(s, { downforce: live.setup?.downforce ?? 'medium', balance: 'understeer' }))} className={clsx('btn flex-1', live.setup?.balance==='understeer' ? 'btn-primary':'btn-subtle')}>Sottosterzo</button></div></div><div className="text-xs">Delta vs pacchetto ideale: <span className={(() => { const d=setupDeltaSeconds(live.setup ?? {downforce:'medium', balance:'neutral'}, circuit, live.practiceWeather ?? live.weather); return d <= 0.02 ? 'text-emerald-300' : d >= 0.2 ? 'text-rose-300' : 'text-amber-200';})()}>{(() => { const d=setupDeltaSeconds(live.setup ?? {downforce:'medium', balance:'neutral'}, circuit, live.practiceWeather ?? live.weather); return `${d >= 0 ? '+' : ''}${d.toFixed(2)}s`;})()}</span>{live.recommendedSetup && (<span className="text-white/35"> · consiglio {downforceLabel(live.recommendedSetup.downforce)} / {balanceLabel(live.recommendedSetup.balance)}</span>)}</div><button type="button" onClick={() => { if (live.phase === 'pre') { if (!live.setupConfirmed) setShowSetupModal(true); else updateActive(s => { runPractice(s, new Rng(`${s.id}:fp:${live.round}`)); }); } else if (live.phase === 'practice_done') { updateActive(s => { runQualifying(s, new Rng(`${s.id}:quali:${live.round}`)); }); setQualiSess('q1'); setQualiTick(0); } }} className="btn btn-primary w-full mt-1">inizia evento</button></div>
+          </div>
+        )}
         {racing && lr && (
           <>
             <F1TimingTower
@@ -606,27 +638,27 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
             />
             <div className="f1-tower p-3 grid grid-cols-2 gap-2">
               <div>
-                <div className="text-[9px] font-black uppercase tracking-[0.16em] text-white/30">Leader</div>
+                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/30">Leader</div>
                 <div className="display text-lg font-black text-white">{leader?.label ?? '—'}</div>
               </div>
               <div>
-                <div className="text-[9px] font-black uppercase tracking-[0.16em] text-white/30">Tu</div>
+                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/30">Tu</div>
                 <div className="display text-lg font-black text-accent">
                   {myBoard ? `P${myBoard.pos}` : '—'}
                 </div>
               </div>
               <div>
-                <div className="text-[9px] font-black uppercase tracking-[0.16em] text-white/30">SC</div>
+                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/30">SC</div>
                 <div className="font-black tabular-nums text-white">{lr.scDeployments ?? 0}</div>
               </div>
               <div>
-                <div className="text-[9px] font-black uppercase tracking-[0.16em] text-white/30">Sorpassi</div>
+                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/30">Sorpassi</div>
                 <div className="font-black tabular-nums text-white">{lr.events.filter(e => e.kind === 'overtake').length}</div>
               </div>
               {myBoard?.tyre && (
                 <div className="col-span-2 flex items-center gap-2">
                   <TyrePip compound={myBoard.tyre} age={myBoard.tyreAge} size="md" />
-                  <span className="text-[12px] text-white/55">
+                  <span className="text-[14px] text-white/55">
                     {myBoard.tyre} · {myBoard.tyreAge} giri · ultimo {formatLapTime(myBoard.lastLap)}
                   </span>
                 </div>
@@ -654,32 +686,91 @@ export function F1RaceWeekend({ save, updateActive }: { save: Save; updateActive
         )}
 
         {live.phase === 'race_done' && live.race && (
-          <F1TimingTower title="Arrivo" mode="result" rows={resultRows.slice(0, 12)} />
+          <F1TimingTower title="Arrivo" mode="result" rows={resultRows.slice(0, 10)} />
+        )}
+        {radioLines.length > 0 && (racing || live.phase === 'race_done') && (
+          <div className="shrink-0"><F1RadioTicker lines={radioLines} /></div>
         )}
 
-        {!lr && (live.phase === 'pre' || live.phase === 'practice_done') && (
-          <div className="f1-tower p-4 text-sm text-white/45 space-y-2">
-            <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/30">Pit wall</div>
-            {live.practice && live.practice.length > 0 ? (
-              <ol className="space-y-1">
-                {live.practice.slice(0, 10).map((row, i) => {
-                  const d = allDrivers.find(x => x.d.id === row.driverId);
-                  return (
-                    <li key={row.driverId} className={clsx('flex items-center justify-between gap-2', isMine(row.driverId) && 'text-accent')}>
-                      <span className="w-5 text-white/30">{i + 1}</span>
-                      <span className="flex-1 truncate">{d?.d.lastName ?? '?'}</span>
-                      <span className="font-mono tabular-nums">{row.bestLap.toFixed(3)}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : (
-              <p>Scegli il setup e lancia le prove. Il pacchetto sbagliato costa decimi in quali e in gara.</p>
-            )}
-          </div>
-        )}
+
       </div>
     </div>
+  );
+}
+
+function SetupConfirmModal({ open, onClose, live, circuit, weather, updateActive }: {
+  open: boolean; onClose: () => void;
+  live: NonNullable<ReturnType<typeof getRaceWeekend>>;
+  circuit: import('@/types').F1Circuit;
+  weather: import('@/types').Weather;
+  updateActive: (m: (s: Save) => void) => void;
+}) {
+  const [draft, setDraft] = useState<F1CarSetup>(live.setup ?? { downforce: 'medium', balance: 'neutral' });
+  useEffect(() => { if (open) setDraft(live.setup ?? { downforce: 'medium', balance: 'neutral' }); }, [open, live.setup]);
+  const delta = setupDeltaSeconds(draft, circuit, weather);
+  const rec = live.recommendedSetup ?? idealSetup(circuit);
+  return (
+    <Modal open={open} onClose={onClose} title="Conferma setup — Prove libere" size="xl"
+      footer={<><Button variant="ghost" onClick={onClose}>Annulla</Button><Button variant="primary" onClick={() => { updateActive(s => { setWeekendSetup(s, draft); confirmWeekendSetup(s); }); onClose(); }}>Conferma e vai alle prove</Button></>}>
+      <div className="space-y-5">
+        <div className="rounded-2xl border border-white/5 bg-gradient-to-br from-accent/10 via-white/[0.02] to-transparent p-4 flex items-center justify-between gap-4">
+          <div>
+            <div className="text-[11px] font-black uppercase tracking-[0.16em] text-accent">Pacchetto ideale</div>
+            <div className="display text-lg font-black text-white leading-tight">{downforceLabel(rec.downforce)} / {balanceLabel(rec.balance)}</div>
+            <div className="text-xs text-white/50">{circuit.name} · {circuit.type} · {weatherLabel(weather)}</div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-[11px] font-black uppercase tracking-wider text-white/40">Delta</div>
+            <div className={`display text-2xl font-black tabular-nums leading-none ${delta <= 0.02 ? 'text-emerald-400' : delta >= 0.2 ? 'text-red-400' : 'text-amber-400'}`}>{delta >= 0 ? '+' : ''}{delta.toFixed(2)}s</div>
+            <div className={`text-[11px] font-bold ${delta <= 0.02 ? 'text-emerald-400/70' : delta >= 0.2 ? 'text-red-400/70' : 'text-amber-400/70'}`}>{delta <= 0.02 ? 'Perfetto' : delta >= 0.2 ? 'Da rivedere' : 'Buono'}</div>
+          </div>
+        </div>
+        <p className="text-sm leading-relaxed text-ink-muted">Scegli carico e bilanciamento prima di scendere in pista. Il setup resta bloccato fino alle qualifiche — un errore costa decimi per tutto il weekend.</p>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4">
+            <div className="label mb-2 flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_rgb(var(--acc))]"></span>Carico aerodinamico</div>
+            <div className="flex flex-wrap gap-1.5">{(['low','medium','high'] as F1Downforce[]).map(d => (<button key={d} type="button" className={clsx('btn', draft.downforce===d?'btn-primary':'btn-subtle')} onClick={()=>setDraft({...draft, downforce:d})}>{downforceLabel(d)}</button>))}</div>
+          </div>
+          <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4">
+            <div className="label mb-2">Bilanciamento</div>
+            <div className="flex flex-wrap gap-1.5">{(['oversteer','neutral','understeer'] as F1Balance[]).map(b => (<button key={b} type="button" className={clsx('btn', draft.balance===b?'btn-primary':'btn-subtle')} onClick={()=>setDraft({...draft, balance:b})}>{balanceLabel(b)}</button>))}</div>
+          </div>
+        </div>
+        <div className="rounded-xl border border-white/5 bg-white/[0.04] p-3 flex items-center gap-3 text-xs">
+          <span className="h-8 w-8 rounded-lg bg-white/10 border border-white/10 grid place-items-center text-sm">🌦️</span>
+          <div><div className="font-bold text-white">Meteo previsto: {weatherLabel(weather)}</div><div className="text-ink-muted leading-tight">Alta deportanza aiuta sul bagnato, bassa premia i rettilinei. Scegli con cura.</div></div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function RaceStrategyModal({ open, onClose, save, updateActive }: { open: boolean; onClose: () => void; save: Save; updateActive: (m: (s: Save) => void) => void; }) {
+  if (!save.f1) return null;
+  const team = save.f1.teams.find(t => t.id === save.teamId) ?? save.f1.teams.find(t => t.drivers.some(d=>d.id===save.controlledAthleteId));
+  const drivers = team?.drivers ?? save.f1.teams.flatMap(t=>t.drivers).filter(d=>d.id===save.controlledAthleteId);
+  const [driverId, setDriverId] = useState(drivers[0]?.id ?? '');
+  useEffect(()=>{ if (drivers[0]?.id) setDriverId(drivers[0].id); }, [open]);
+  const raw = save.flags[`strategy_${driverId}`] ?? save.flags.strategy;
+  let strat: import('@/types').F1RaceStrategy = { plan:'one_stop', startingTyre:'medium', pitWindow:[10,30], aggressiveness:50, fuelMode:50, ersMode:50, risk:40 };
+  if (typeof raw==='string') try{ strat={...strat, ...JSON.parse(raw)}; }catch{}
+  const patch = (p: Partial<import('@/types').F1RaceStrategy>)=> updateActive(s=>{ const prevRaw=s.flags[`strategy_${driverId}`] ?? s.flags.strategy; let prev: import('@/types').F1RaceStrategy={ plan:'one_stop', startingTyre:'medium', pitWindow:[10,30], aggressiveness:50, fuelMode:50, ersMode:50, risk:40 }; if(typeof prevRaw==='string') try{ prev={...prev, ...JSON.parse(prevRaw)};}catch{} const next={...prev, ...p}; s.flags[`strategy_${driverId}`]=JSON.stringify(next); s.flags.strategy=JSON.stringify(next); });
+  return (
+    <Modal open={open} onClose={onClose} title="Strategia gara — obbligatoria prima del via" size="lg"
+      footer={<><Button variant="ghost" onClick={onClose}>Chiudi</Button><Button variant="primary" onClick={onClose}>Conferma strategia</Button></>}>
+      <div className="space-y-4">
+        <p className="text-sm text-ink-muted">Definisci piano pit, gomme di partenza e stili di guida. La scelta è bloccante: senza conferma non puoi dare il via al GP.</p>
+        {drivers.length>1 && (<label className="block"><span className="label">Pilota</span><select className="input" value={driverId} onChange={e=>setDriverId(e.target.value)}>{drivers.map(d=><option key={d.id} value={d.id}>{d.firstName} {d.lastName}</option>)}</select></label>)}
+        <label className="block"><span className="label">Piano pit</span><select className="input" value={strat.plan} onChange={e=>patch({plan:e.target.value as import('@/types').PitStrategyPlan})}><option value="one_stop">Una sosta</option><option value="two_stop">Due soste</option><option value="three_stop">Tre soste</option><option value="aggressive">Aggressiva</option><option value="conservative">Conservativa</option></select></label>
+        <div><span className="label">Gomma di partenza</span><div className="grid grid-cols-5 gap-1.5 mt-1">{([['soft','Soft','#ef4444'],['medium','Med','#facc15'],['hard','Hard','#e5e7eb'],['inter','Int','#22c55e'],['wet','Wet','#3b82f6']] as const).map(([id,lab,col])=>(<button key={id} type="button" onClick={()=>patch({startingTyre:id})} className={clsx('rounded-xl border px-1.5 py-2 text-center', strat.startingTyre===id?'border-white/40 bg-white/10':'border-white/10 bg-black/30')}><span className="mx-auto mb-1 block h-3 w-3 rounded-full border border-black/40" style={{background:col}}/><span className="text-[11px] font-bold">{lab}</span></button>))}</div></div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block"><span className="label">Aggressività {strat.aggressiveness}</span><input type="range" min={0} max={100} value={strat.aggressiveness} onChange={e=>patch({aggressiveness:Number(e.target.value)})} className="w-full"/></label>
+          <label className="block"><span className="label">Rischio {strat.risk}</span><input type="range" min={0} max={100} value={strat.risk} onChange={e=>patch({risk:Number(e.target.value)})} className="w-full"/></label>
+          <label className="block"><span className="label">Fuel {strat.fuelMode}</span><input type="range" min={0} max={100} value={strat.fuelMode} onChange={e=>patch({fuelMode:Number(e.target.value)})} className="w-full"/></label>
+          <label className="block"><span className="label">ERS {strat.ersMode}</span><input type="range" min={0} max={100} value={strat.ersMode} onChange={e=>patch({ersMode:Number(e.target.value)})} className="w-full"/></label>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -699,7 +790,7 @@ function SetupDesk({
     <div className="text-sm text-white/55 space-y-3">
       <p>Carico e bilanciamento restano fino alle quali. Un errore sul tracciato costa decimi.</p>
       <div>
-        <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/30 mb-1.5">Carico aerodinamico</div>
+        <div className="text-[12px] font-black uppercase tracking-[0.16em] text-white/30 mb-1.5">Carico aerodinamico</div>
         <div className="flex flex-wrap gap-1.5">
           {dfs.map(d => (
             <button key={d} type="button" className={clsx('btn', setup.downforce === d ? 'btn-primary' : 'btn-subtle')}
@@ -708,7 +799,7 @@ function SetupDesk({
         </div>
       </div>
       <div>
-        <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/30 mb-1.5">Bilanciamento</div>
+        <div className="text-[12px] font-black uppercase tracking-[0.16em] text-white/30 mb-1.5">Bilanciamento</div>
         <div className="flex flex-wrap gap-1.5">
           {bals.map(b => (
             <button key={b} type="button" className={clsx('btn', setup.balance === b ? 'btn-primary' : 'btn-subtle')}

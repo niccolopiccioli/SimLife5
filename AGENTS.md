@@ -194,6 +194,43 @@ scripts/smoke.ts smoke test runtime dei motors
 
 - Restyle /saves: header con kicker + CTA nuova carriera, righe con stripe sport, Continua nel colore dello sport, statistiche reali (sport/modalità attive, ultimo aggiornamento) — `pages/Saves.tsx`
 
+## Completato in v0.9.0 — Restyle globale delle sezioni carriera
+
+- `PageHeader` (in `components/ui/Card.tsx`): identità di pagina per ~40 sezioni — kicker accent, titolo display, subtitle, KPI tiles reali, azioni. Risponde a "dove sono / cosa è importante / cosa posso fare".
+- Primitivi tabella unificati in index.css: `.tbl` (header sticky, numeri tabular-nums, hover, riga `tbl-mine` evidenziata) applicati a Rosa, Classifiche (calcio/F1/tennis), Race Finals, Power Rank, Mercato.
+- Allenamento ridisegnato per i 3 sport: FocusCard selezionabili con descrizione + chip effetti REALI derivati da `engine/common/training.ts` (delta attributi/fatica/morale), stato atleta, nota piano attivo (`PlanStatusNote`).
+- Calendari trasformati in timeline stagionali (calcio: prossimo impegno hero + prossime/ultime giocate con chip W/D/L; F1: round con stato fatto/oggi; tennis: categoria/superficie/obblighi/iscrizioni).
+- News con categorie (`NEWS_CATEGORY_LABEL`/`newsCategoryTone`), evidenziazione "Su di te", scope Mondo.
+- Record → hall of fame a card oro; Premi → card con barra gold; Achievement → griglia con stato bloccato/sbloccato + data; Storico → timeline con nodi stagione.
+- Finanze, Sponsor, Mercato, Scouting, Staff, Infermeria, Tifosi, Obiettivi, Rivalità, Contratto, Profilo, Strategia, PU, R&D, Monoposto, Piloti, Strutture, Results F1, Review stagione (voto cinematografico), Stampa, Briefing, Pre-partita, Nazionale, Archi, Race, Academy, Notifiche, Impostazioni carriera: tutte con PageHeader + layout coerente.
+- Live Match Day (calcio/tennis) con PageHeader di contesto (punteggio, minuto, possesso / set-game-servizio).
+- QA: typecheck ✓, smoke ✓, build ✓, verifica DOM (3 carriere × tutte le sezioni, zero overflow, zero errori, flow live completi calcio/F1/tennis).
+
+## Completato in v0.9.4 — Loghi ufficiali club e scuderie
+
+- `scripts/download-logos.ts` (one-shot): 78 badge da ESPN CDN per i flagship + 14 stemmi da Wikipedia (club mancanti) + 3 F1 mancanti (7 già in repo, 3 sovrascritti in hires) — `public/logos/foot/*`, `public/f1/logos/*` (~5.5MB), manifest `src/data/demo/teamLogos.ts` con `clubLogoSrc`/`f1LogoSrc` (null → fallback SVG esistente)
+- Cablati in TUTTI gli Avatar club/team: Database (nazioni/leghe/squadre + team F1 con plate chiara per wordmark scuri via `logoOnLight`), wizard step Destino (carosello + dossier), dashboard/standings/live carriera, NewCareer F1
+- QA: typecheck ✓, smoke 118 ✓, build ✓ 3.1s, verifica browser (20/20 Serie A, 10/10 F1, carosello wizard, zero broken-img)
+
+## Completato in v0.9.3 — Pagina Guida (/guida) + fix hero collassati
+
+- Nuova pagina Guida linkata dal bottone Home "Come funziona" (prima puntava a /database): 12 capitoli (sport, modalità, loop, motori, live, mercato, crescita, economia, pressione, fine stagione, dati, FAQ), TOC sticky con anchor, hero con KPI reali, tabelle `.tbl`, CTA finali — `pages/Guida.tsx`
+- Bug trovato via DOM: hero con `overflow-hidden` dentro root flex collassava a 1px (flex item + min-height auto → 0) — hero invisibile in Guida E in Database da sempre; fix con `shrink-0` in entrambe
+- QA: typecheck ✓, smoke 118 ✓, build ✓ 3.1s, verifica browser (hero, capitoli, tabelle, FAQ toggle, zero crash)
+
+## Completato in v0.9.2 — Rose reali 2025/26 nei 5 campionati principali
+
+- `scripts/extract-squads.ts` (one-shot, fetch da openfootball public-domain): vota la posizione relativa in formazione su tutta la stagione (G/D/M/F per frazione di linea) → top 16 per presenze per 81 club (1296 giocatori) — output `src/data/demo/realSquads.ts` (~64KB)
+- `mapRealSquadPositions` in `football.ts`: G/D/M/F → ruoli engine (CB/RB/LB, CM/CDM/CAM, ST/LW/RW/CF); nomi veri sovrascritti DOPO la generazione così i 2 draw RNG restano allineati (smoke seeded intoccati); overall/età/nazionalità restano engine (bilanciamento invariato)
+- Copertura: ITA 17/20, ES 17/20, GB 17/20, DE 16/16, FR 14/14 (retrocesse IRL → fallback procedurale); leghe minori/estere invariate
+- QA: typecheck ✓, smoke 118 ✓, build ✓ 2.9s
+
+## Completato in v0.9.1 — Nomi reali da dump SoccerWiki
+
+- `scripts/extract-soccerwiki.ts` (one-shot, dump da 13MB git-ignorato): assegna 784 club a 25 nazioni con matcher a keyword + longest-match + blocklist anti-omonimi (es. santos laguna→MX vs santos→BR), filtro riserve/B-team/U23/femminili, dedup per core + Levenshtein, ordinamento prestige-first per D1 credibili (Boca/River, Gala/Fener, Ajax, Benfica/Porto…); pool nomi da frequenza (800 first + 2500 last, ~70KB) + stadi reali dove matchabili — output `src/data/demo/soccerwiki.ts`
+- `seedDivision` usa i club reali per primi (short/stadi veri, resto procedurale in fallback); `pickFirstName/pickLastName` in `data/names.ts` mischiano 50% nomi reali in tutti gli 8 generatori (calcio/F1/tennis/staff/agenti) — REGOLA: 1 solo draw RNG per nome, stream simulativi invariati (smoke seeded intoccati)
+- QA: typecheck ✓, smoke 118 ✓, build ✓ 2.9s
+
 ## Completato in v0.8.22
 
 - Restyle HOME: sezioni con kicker, CTA col colore sport dell'ultima carriera, card carriere ristrutturate, badge dati reali, rimozione animazioni decorative — `pages/Home.tsx`
@@ -256,6 +293,7 @@ scripts/smoke.ts smoke test runtime dei motors
 
 ## Note
 
+- REGOLA BASE viewport: nessuna pagina supera la viewport del browser. Il documento non scorre mai (`html, body, #root` con `overflow: hidden` in `index.css`); ogni pagina è alta max `100dvh` (utility `.page-shell`) e lo scroll vive solo nei contenitori interni (`overflow-y-auto` / `.page-scroll`, barre nascoste globali). Nuove pagine: guscio viewport + scroll interno, mai scroll di documento.
 - Tutti gli avatar/loghi sono placeholder SVG generati deterministicamente (vedi `lib/util/placeholder.ts`) — non dipendiamo da asset binari esterni. Sostituibili con asset locali (`/public/...`) cambiando le funzioni del modulo.
 - Lo style di codice: niente commenti garden-variety, solo docstring sui file/policy. Seguito "no comments unless asked".
 - Tutta la logica di simulazione è nei engines/, separata dai componenti grafici. I componenti chiamano direttamente gli engine e packetizzano i risultati.

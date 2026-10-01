@@ -680,7 +680,7 @@ export function F1Track({
       {yellow && (
         <div
           className={clsx(
-            'absolute inset-x-0 top-0 z-20 flex items-center justify-center gap-2 py-1.5 text-[11px] font-black uppercase tracking-[0.2em]',
+            'absolute inset-x-0 top-0 z-20 flex items-center justify-center gap-2 py-1.5 text-[13px] font-black uppercase tracking-[0.2em]',
             scActive ? 'bg-yellow-400 text-black animate-pulse' : 'bg-yellow-500/90 text-black',
           )}
         >
@@ -695,7 +695,7 @@ export function F1Track({
               {animating && !yellow && <span className="broadcast-live">LIVE</span>}
               <div className="font-bold text-slate-100 truncate">{circuitName ?? 'Circuito'}</div>
             </div>
-            <div className="text-[10px] text-ink-dim uppercase tracking-wider">
+            <div className="text-[12px] text-ink-dim uppercase tracking-wider">
               {circuitType ?? 'permanent'}
               {circuitCountry ? ` · ${circuitCountry}` : ''}
             </div>
@@ -916,7 +916,7 @@ export function F1Track({
           </>
         )}
         {cars.some(c => c.status === 'dnf') && (
-          <div className="absolute bottom-1.5 left-2 right-2 text-[9px] text-bad/90 font-semibold truncate z-10">
+          <div className="absolute bottom-1.5 left-2 right-2 text-[10px] text-bad/90 font-semibold truncate z-10">
             DNF · {cars.filter(c => c.status === 'dnf').map(c => c.label).join(', ')}
           </div>
         )}
@@ -928,7 +928,7 @@ export function F1Track({
           <div
             key={c.id}
             className={clsx(
-              'shrink-0 rounded-lg px-2 py-1 text-[10px] font-bold border flex items-center gap-1 transition-all duration-300',
+              'shrink-0 rounded-lg px-2 py-1 text-[12px] font-bold border flex items-center gap-1 transition-all duration-300',
               c.isMine ? 'border-accent bg-accent/15 text-accent' : 'border-white/5 bg-black/40 text-slate-300',
               flashIds.has(c.id) && 'ring-1 ring-orange-400 scale-105',
               c.status === 'dnf' && 'opacity-40 line-through',
@@ -938,10 +938,10 @@ export function F1Track({
             <span className="text-ink-dim tabular-nums">P{c.pos}</span>
             {c.label}
             {(c.posDelta ?? 0) > 0 && (
-              <span className="text-ok text-[9px]">↑{c.posDelta}</span>
+              <span className="text-ok text-[10px]">↑{c.posDelta}</span>
             )}
             {(c.posDelta ?? 0) < 0 && (
-              <span className="text-bad text-[9px]">↓{Math.abs(c.posDelta!)}</span>
+              <span className="text-bad text-[10px]">↓{Math.abs(c.posDelta!)}</span>
             )}
             {c.gap != null && c.pos > 1 && c.status !== 'dnf' && (
               <span className="text-ink-dim tabular-nums">+{c.gap.toFixed(1)}</span>

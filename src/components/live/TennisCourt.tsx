@@ -59,11 +59,11 @@ export function TennisCourt({
         <div className="flex items-center gap-2 min-w-0">
           <span className={clsx('broadcast-live', phase === 'done' && 'opacity-40')}>{phaseLabel}</span>
           <div className="min-w-0">
-            <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/45 truncate">
+            <div className="text-[12px] font-black uppercase tracking-[0.16em] text-white/45 truncate">
               {roundName || pal.label}{indoor ? ' · Indoor' : ''}
             </div>
             {tournamentName && (
-              <div className="text-[11px] font-semibold text-white/70 truncate">{tournamentName}</div>
+              <div className="text-[13px] font-semibold text-white/70 truncate">{tournamentName}</div>
             )}
           </div>
         </div>
@@ -181,7 +181,7 @@ function ScoreRow({
     <div className={clsx('tn-scorebug-row', serving && 'tn-scorebug-row-on')}>
       <span className="tn-scorebug-dot" style={{ background: serving ? '#facc15' : 'transparent' }} />
       <span className="truncate font-black uppercase tracking-wide" style={{ color: accent }}>{name}</span>
-      {rank != null && <span className="text-white/35 tabular-nums text-[10px]">#{rank}</span>}
+      {rank != null && <span className="text-white/35 tabular-nums text-[12px]">#{rank}</span>}
       <span className="ml-auto flex items-center gap-1.5 tabular-nums">
         <span className="tn-setbox">{sets}</span>
         <span className="tn-setbox tn-setbox-g">{games}</span>

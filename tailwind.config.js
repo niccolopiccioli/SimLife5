@@ -6,7 +6,7 @@ export default {
       colors: {
         bg: { DEFAULT: '#05070d', soft: '#0a0e17', card: '#0d1220', elevated: '#131a2b', sunken: '#080b12' },
         line: { DEFAULT: '#1e2739', soft: '#151d2c' },
-        ink: { DEFAULT: '#eef2f9', muted: '#9aa7bc', dim: '#606d85' },
+        ink: { DEFAULT: '#eef2f9', muted: '#9aa7bc', dim: '#71809c' },
         brand: { 50: '#eef4ff', 100: '#d9e6ff', 400: '#7c9cff', 500: '#4a74f0', 600: '#3558c9', 700: '#27417f' },
         accent: 'rgb(var(--acc) / <alpha-value>)',
         'accent-deep': 'rgb(var(--acc-deep) / <alpha-value>)',

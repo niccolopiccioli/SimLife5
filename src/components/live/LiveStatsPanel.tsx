@@ -17,7 +17,7 @@ export function LiveStatsPanel({
   return (
     <div className="rounded-xl border border-white/8 bg-black/30 overflow-hidden">
       {title && (
-        <div className="px-3 py-2 border-b border-white/8 text-[10px] font-black uppercase tracking-[0.16em] text-white/40">
+        <div className="px-3 py-2 border-b border-white/8 text-[12px] font-black uppercase tracking-[0.16em] text-white/40">
           {title}
         </div>
       )}
@@ -34,7 +34,7 @@ export function LiveStatsPanel({
                 <span className="font-black tabular-nums text-right text-white" style={r.accent ? { color: r.accent } : homeColor ? { color: homeColor } : undefined}>
                   {r.home}
                 </span>
-                <span className="text-center text-[10px] uppercase tracking-[0.14em] text-white/35 font-bold">{r.label}</span>
+                <span className="text-center text-[12px] uppercase tracking-[0.14em] text-white/35 font-bold">{r.label}</span>
                 <span className="font-black tabular-nums text-left text-white" style={awayColor ? { color: awayColor } : undefined}>
                   {r.away ?? '—'}
                 </span>

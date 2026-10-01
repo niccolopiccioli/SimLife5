@@ -1,13 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { clsx } from 'clsx';
+import { createPortal } from 'react-dom';
 import type { Save, FootClub, F1Team, F1CarSpec, F1RaceStrategy, TennisPlayer, DifficultyPreset, PitStrategyPlan, TyreCompound } from '@/types';
-import { Card, Stat, ProgressBar, SectionTitle, EmptyState } from '@/components/ui/Card';
+import { Card, Stat, ProgressBar, SectionTitle, EmptyState, PageHeader } from '@/components/ui/Card';
 import { Avatar, Badge } from '@/components/ui/Avatar';
+import { clubLogoSrc, f1LogoSrc } from '@/data/demo/teamLogos';
 import Button from '@/components/ui/Button';
 import { Tabs, Modal } from '@/components/ui/Tabs';
 import { SparkLine, SimpleBar } from '@/components/ui/Charts';
 import { dateLabel, weekday } from '@/lib/util/date';
-import { formatMoney, formatMln, countryName } from '@/lib/util/format';
+import { formatMoney, countryName } from '@/lib/util/format';
 import { clamp } from '@/lib/util/math';
 import { uid } from '@/lib/util/id';
 import { defaultPreset } from '@/config/presets';
@@ -18,12 +20,27 @@ import { championshipDriverStandings, championshipConstructorStandings, nextRace
 import { officialGpName } from '@/engine/f1/gpNames';
 import { nextTournamentDate, currentOrNextTournament, tournamentsOnDate, isMandatoryEntry, totalPointsToDefend, projectedRank } from '@/engine/tennis/tournament';
 import { previewTravel } from '@/engine/tennis/travel';
+import { setPeakTarget } from '@/engine/tennis/peak';
 import { bestSurface } from '@/engine/tennis/surfaceForm';
 import { getTourRun, runRoundLabel } from '@/engine/tennis/draw';
 import { categoryLabel, pointsForRound } from '@/data/demo/tennis';
 import { describeEntry, entryLabel } from '@/engine/tennis/qualifying';
 import { conditionsForKind, getStoredConditions } from '@/engine/tennis/conditions';
 import { useGameStore } from '@/store/useGameStore';
+import { navFor, macroOf, type NavMacro } from '@/pages/Career/menu';
+import { GameHub } from '@/pages/Career/GameHub';
+import { TiledMacro } from '@/pages/Career/TiledMacro';
+import {
+  F1DriverMainMenuCards,
+  F1DriverDashboardCards,
+  F1DriverPilotaCards,
+  F1DriverWeekendCards,
+  F1DriverCampionatoCards,
+  F1DriverMondoCards,
+} from '@/pages/Career/F1DriverCards';
+import { useRegisterBack } from '@/lib/ui/backStack';
+import { GameList } from '@/components/ui/GameList';
+import { GameTable } from '@/components/ui/GameTable';
 // updateActiveLive used by race autoplay for low-lag ticks
 import { getRivalries, ensureRivalries } from '@/engine/common/rivalries';
 import { getAchievements } from '@/engine/common/achievements';
@@ -66,7 +83,7 @@ import { downloadShareCard, shareCardText } from '@/lib/career/share';
 import {
   formationSlots, autoPickBestXI, setFormation, assignSlot, lineupChemistry,
 } from '@/engine/football/lineup';
-import { buildPrematchReport, atmosphereLabel } from '@/engine/football/prematch';
+import { buildPrematchReport, atmosphereLabel, type PrematchReport } from '@/engine/football/prematch';
 import { getWeeklyBrief, generateWeeklyBrief } from '@/engine/common/weeklyBrief';
 import {
   getStaffCandidates, refreshStaffCandidates, hireFootStaff, fireFootStaff,
@@ -116,9 +133,100 @@ import {
 import {
   clubOnDuty, capsOf, kindLabel, userIntlReport, isOnIntlDuty,
 } from '@/engine/football/internationals';
-import type { FootPlayer, FootStaffMember, F1StaffMember } from '@/types';
+import type { FootPlayer, FootStaffMember, F1StaffMember, FootTacticStyle } from '@/types';
 
 export function renderSection(
+  tab: string,
+  save: Save,
+  updateActive: (m: (s: Save) => void) => void,
+  setTab: (id: string) => void,
+): ReactNode {
+  if (tab === 'notifications') return <NotificationsSection save={save} updateActive={updateActive} />;
+  if (tab === 'settings') return <SettingsSection save={save} updateActive={updateActive} setTab={setTab} />;
+  if (tab === 'dashboard') {
+    if (save.mode === 'f1_driver') return <F1DriverMainMenuCards save={save} setTab={setTab} />;
+    if (save.sport === 'football') return <TiledMacro macro={navFor(save.mode).find(m => m.id === 'dashboard')!} save={save} setTab={setTab} />;
+    return <GameHub save={save} setTab={setTab} />;
+  }
+  if (tab === 'f1_dashboard_detail') {
+    return <F1DriverDashboardCards save={save} setTab={setTab} />;
+  }
+  const direct = navFor(save.mode).find(m => m.id === tab);
+  const macro = direct ?? macroOf(save.mode, tab);
+  if (!macro) return <EmptyState title="Sezione non disponibile" hint="Questa vista arriverà presto." />;
+  if (save.mode === 'f1_driver' && direct) {
+    switch (macro.id) {
+      case 'team': return <F1DriverPilotaCards save={save} setTab={setTab} />;
+      case 'play': return <F1DriverWeekendCards save={save} setTab={setTab} />;
+      case 'compete': return <F1DriverCampionatoCards save={save} setTab={setTab} />;
+      case 'world': return <F1DriverMondoCards save={save} setTab={setTab} />;
+    }
+  }
+  if (save.sport === 'football' && direct && macro.id === 'play') return <PlayHub save={save} setTab={setTab} />;
+  if (save.sport === 'football' && direct && ['team', 'develop', 'compete', 'world'].includes(macro.id)) {
+    return <TiledMacro macro={macro} save={save} setTab={setTab} />;
+  }
+  const activeId = direct ? (macro.subs[0]?.id ?? tab) : tab;
+  return <SectionHub macro={macro} activeId={activeId} save={save} updateActive={updateActive} setTab={setTab} />;
+}
+
+function SectionHub({ macro, activeId, save, updateActive, setTab }: {
+  macro: NavMacro;
+  activeId: string;
+  save: Save;
+  updateActive: (m: (s: Save) => void) => void;
+  setTab: (id: string) => void;
+}) {
+  const sub = macro.subs.some(s => s.id === activeId) ? activeId : (macro.subs[0]?.id ?? activeId);
+  const isF1Weekend = save.sport === 'f1' && macro.id === 'play';
+  const visibleSubs = isF1Weekend ? [] : macro.subs;
+  return (
+    <div className="space-y-2 flex-1 flex flex-col min-h-0">
+      {macro.subs.length > 1 && !(save.sport === 'football' && macro.id === 'play') && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-line pb-1 shrink-0">
+          {save.mode === 'f1_driver' && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-accent/15 border border-white/8 hover:border-accent/30 text-xs font-bold text-ink-muted hover:text-accent mr-1.5 transition-all"
+              onClick={() => setTab(macro.id)}
+            >
+              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10 12L6 8l4-4" />
+              </svg>
+              <span>Hub {macro.label}</span>
+            </button>
+          )}
+          <span className="kicker mr-2 shrink-0">{macro.label}</span>
+          {visibleSubs.map(s => (
+            <button
+              key={s.id}
+              type="button"
+              className={clsx('tab', s.id === sub ? 'tab-active' : 'tab-idle')}
+              onClick={() => setTab(s.id)}
+            >
+              <span>{s.label}</span>
+            </button>
+          ))}
+          {macro.id === 'play' && (
+            <span className="ml-auto shrink-0">
+              <HelpTip tip={
+                <ul className="text-[13px] space-y-1.5 text-ink-muted">
+                  <li>• <strong className="text-ink">+5 minuti</strong> — step live con eventi random</li>
+                  <li>• Campo visuale, xG, tiri, possesso aggiornati</li>
+                  <li>• Intervallo: tattica + sub nominative</li>
+                  <li>• A FT il risultato entra in classifica</li>
+                </ul>
+              } />
+            </span>
+          )}
+        </div>
+      )}
+      {renderContent(sub, save, updateActive, setTab)}
+    </div>
+  );
+}
+
+function renderContent(
   tab: string,
   save: Save,
   updateActive: (m: (s: Save) => void) => void,
@@ -279,10 +387,10 @@ function FootballDashboard({ save, updateActive, setTab }: { save: Save; updateA
           <div className="flex items-center gap-4 min-w-0 flex-1">
             <div className="relative shrink-0">
               <div className="absolute -inset-1 rounded-2xl opacity-35 blur-md" style={{ background: brand }} />
-              <Avatar kind="club" seed={club.id} label={club.shortName} size={72} ring={brand} />
+              <Avatar kind="club" seed={club.id} label={club.shortName} size={72} ring={brand} src={clubLogoSrc(club.name)} />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-black uppercase tracking-[0.18em] text-ink-dim">Il tuo club</div>
+              <div className="text-[12px] font-black uppercase tracking-[0.18em] text-ink-dim">Il tuo club</div>
               <h2 className="display text-2xl sm:text-3xl font-black text-slate-50 truncate leading-tight">{club.name}</h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-300">
                 <span>{countryName(club.country)}</span>
@@ -300,7 +408,7 @@ function FootballDashboard({ save, updateActive, setTab }: { save: Save; updateA
               { l: 'Rosa OVR', v: Math.round(club.players.reduce((s, p) => s + p.overall, 0) / Math.max(1, club.players.length)), c: brand },
             ].map(k => (
               <div key={k.l} className="rounded-xl border border-white/5 bg-black/30 px-3 py-2.5 text-center min-w-[76px]">
-                <div className="text-[8px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
+                <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
                 <div className="display text-xl font-black tabular-nums leading-none mt-1" style={{ color: k.c }}>{k.v}</div>
               </div>
             ))}
@@ -321,7 +429,7 @@ function FootballDashboard({ save, updateActive, setTab }: { save: Save; updateA
                 <Button variant="primary" onClick={() => setTab('matchday')}>▶ Gioca Match Day</Button>
                 <Button variant="subtle" onClick={() => setTab('prematch')}>Briefing pre-partita</Button>
               </div>
-              <p className="text-[11px] text-ink-dim">Simulare dalla topbar salta il live. Match Day usa XI, meteo e piazzati.</p>
+              <p className="text-[13px] text-ink-dim">Simulare dalla topbar salta il live. Match Day usa XI, meteo e piazzati.</p>
             </div>
           ) : (
             <EmptyState title="Nessuna partita programmata" hint="La stagione è finita oppure attendi il reset." />
@@ -336,7 +444,7 @@ function FootballDashboard({ save, updateActive, setTab }: { save: Save; updateA
               return (
                 <li key={s.clubId} className={`flex items-center gap-2 px-2 py-1.5 rounded-lg ${mine ? 'bg-accent/15 ring-1 ring-accent/25' : 'hover:bg-bg-elevated/40'}`}>
                   <span className={`w-5 text-center text-xs font-black tabular-nums ${mine ? 'text-accent' : 'text-ink-dim'}`}>{i + 1}</span>
-                  <Avatar kind="club" seed={c.id} label={c.shortName} size={22} ring={c.color} />
+                  <Avatar kind="club" seed={c.id} label={c.shortName} size={22} ring={c.color} src={clubLogoSrc(c.name)} />
                   <span className={`flex-1 truncate ${mine ? 'font-semibold text-slate-50' : 'text-slate-300'}`}>{c.shortName}</span>
                   <span className="w-7 text-right font-bold tabular-nums">{s.pts}</span>
                 </li>
@@ -346,7 +454,7 @@ function FootballDashboard({ save, updateActive, setTab }: { save: Save; updateA
           {ourPos > 8 && (
             <div className="mt-2 pt-2 border-t border-line-soft flex items-center gap-2 px-2 py-1.5 rounded-lg bg-accent/10">
               <span className="w-5 text-center text-xs font-black text-accent">{ourPos}</span>
-              <Avatar kind="club" seed={club.id} label={club.shortName} size={22} ring={brand} />
+              <Avatar kind="club" seed={club.id} label={club.shortName} size={22} ring={brand} src={clubLogoSrc(club.name)} />
               <span className="flex-1 truncate font-semibold">{club.shortName}</span>
               <span className="w-7 text-right font-bold tabular-nums">{ourStanding?.pts ?? 0}</span>
             </div>
@@ -369,7 +477,7 @@ function FootballDashboard({ save, updateActive, setTab }: { save: Save; updateA
                 <div
                   key={i}
                   title={`${x.opp} ${x.score}`}
-                  className="h-8 w-8 rounded-lg grid place-items-center text-[11px] font-black"
+                  className="h-8 w-8 rounded-lg grid place-items-center text-[13px] font-black"
                   style={{
                     background: x.r === 'W' ? 'rgba(52,211,153,0.2)' : x.r === 'L' ? 'rgba(248,113,113,0.2)' : 'rgba(148,163,184,0.15)',
                     color: x.r === 'W' ? '#34d399' : x.r === 'L' ? '#f87171' : '#94a3b8',
@@ -425,7 +533,7 @@ function FootballDashboard({ save, updateActive, setTab }: { save: Save; updateA
                 <span className="mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 bg-accent/70" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm text-slate-200 leading-snug">{n.headline}</div>
-                  <div className="text-[11px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
+                  <div className="text-[13px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
                 </div>
               </li>
             ))}
@@ -463,11 +571,11 @@ function FixtureRow({ save, match, clubId }: { save: Save; match: any; clubId?: 
     <div className="flex items-center justify-center gap-4 py-2">
       <div className="flex items-center gap-2 min-w-0 justify-end">
         <span className="text-sm font-semibold truncate">{home.name}</span>
-        <Avatar kind="club" seed={home.id} label={home.shortName} size={36} ring={home.color} />
+        <Avatar kind="club" seed={home.id} label={home.shortName} size={36} ring={home.color} src={clubLogoSrc(home.name)} />
       </div>
       <div className="px-3 py-1 rounded-lg bg-bg-elevated font-mono font-semibold text-base">{match.played ? `${match.homeGoals}-${match.awayGoals}` : 'vs'}</div>
       <div className="flex items-center gap-2 min-w-0">
-        <Avatar kind="club" seed={away.id} label={away.shortName} size={36} ring={away.color} />
+        <Avatar kind="club" seed={away.id} label={away.shortName} size={36} ring={away.color} src={clubLogoSrc(away.name)} />
         <span className="text-sm font-semibold truncate">{away.name}</span>
       </div>
     </div>
@@ -534,11 +642,11 @@ function F1Dashboard({ save, setTab }: { save: Save; setTab?: (id: string) => vo
                   <img src={myTeam.logo_url} alt={myTeam.name} className="max-h-12 max-w-full object-contain" />
                 </div>
               ) : (
-                <Avatar kind="team" seed={myTeam?.id ?? 'team'} label={myTeam?.shortName ?? 'F1'} size={72} ring={brand} src={myTeam?.logo_url} />
+                  <Avatar kind="team" seed={myTeam?.id ?? 'team'} label={myTeam?.shortName ?? 'F1'} size={72} ring={brand} src={myTeam?.logo_url ?? (myTeam ? f1LogoSrc(myTeam.shortName) : null)} />
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-black uppercase tracking-[0.18em] text-ink-dim">
+              <div className="text-[12px] font-black uppercase tracking-[0.18em] text-ink-dim">
                 {isTP ? 'La tua scuderia' : 'Il tuo posto in griglia'}
               </div>
               <h2 className="display text-2xl sm:text-3xl font-black text-slate-50 truncate leading-tight">
@@ -583,7 +691,7 @@ function F1Dashboard({ save, setTab }: { save: Save; setTab?: (id: string) => vo
                 ]
             ).map(k => (
               <div key={k.l} className="rounded-xl border border-white/5 bg-black/30 px-3 py-2.5 text-center min-w-[76px]">
-                <div className="text-[8px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
+                <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
                 <div className="display text-xl font-black tabular-nums leading-none mt-1" style={{ color: k.c }}>{k.v}</div>
               </div>
             ))}
@@ -602,7 +710,7 @@ function F1Dashboard({ save, setTab }: { save: Save; setTab?: (id: string) => vo
               <div className="flex flex-wrap items-center gap-2 mb-2">
                 <span className="broadcast-live">NEXT</span>
                 {nextCal?.sprint && <Badge tone="warn">Sprint</Badge>}
-                <span className="text-[10px] uppercase tracking-[0.16em] text-white/40 font-bold">
+                <span className="text-[12px] uppercase tracking-[0.16em] text-white/40 font-bold">
                   {weekday(nextDate)} · {dateLabel(nextDate)}
                 </span>
               </div>
@@ -664,7 +772,7 @@ function F1Dashboard({ save, setTab }: { save: Save; setTab?: (id: string) => vo
               return (
                 <li key={s.team.id} className={`timing-row ${mine ? 'bg-accent/15 ring-1 ring-accent/25' : 'hover:bg-white/5'}`}>
                   <span className={`w-5 text-center text-xs font-black tabular-nums ${mine ? 'text-accent' : 'text-ink-dim'}`}>{i + 1}</span>
-                  <Avatar kind="team" seed={s.team.id} label={s.team.shortName} size={26} ring={s.team.color} src={s.team.logo_url} />
+                  <span className={s.team.logoOnLight ? 'shrink-0 rounded-md bg-slate-100/95 px-1 py-0.5' : 'shrink-0'}><Avatar kind="team" seed={s.team.id} label={s.team.shortName} size={26} ring={s.team.color} src={s.team.logo_url ?? f1LogoSrc(s.team.shortName)} /></span>
                   <span className={`flex-1 truncate ${mine ? 'font-semibold text-slate-50' : 'text-slate-300'}`}>{s.team.shortName}</span>
                   <span className="w-9 text-right font-bold tabular-nums">{s.points}</span>
                 </li>
@@ -678,7 +786,7 @@ function F1Dashboard({ save, setTab }: { save: Save; setTab?: (id: string) => vo
             <div className="space-y-2">
               {skillPeek.map(s => (
                 <div key={s.l}>
-                  <div className="flex justify-between text-[10px] mb-0.5">
+                  <div className="flex justify-between text-[12px] mb-0.5">
                     <span className="font-bold uppercase tracking-wider text-ink-dim">{s.l}</span>
                     <span className="font-black tabular-nums text-slate-100">{s.v}</span>
                   </div>
@@ -719,7 +827,7 @@ function F1Dashboard({ save, setTab }: { save: Save; setTab?: (id: string) => vo
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold truncate text-slate-100">{d.firstName} {d.lastName}</div>
-                      <div className="text-[10px] text-ink-dim">P{i + 1} · campionato #{pos || '—'}</div>
+                      <div className="text-[12px] text-ink-dim">P{i + 1} · campionato #{pos || '—'}</div>
                     </div>
                     <span className="font-black tabular-nums" style={{ color: brand }}>{pts}</span>
                   </li>
@@ -742,7 +850,7 @@ function F1Dashboard({ save, setTab }: { save: Save; setTab?: (id: string) => vo
                   <span className="mt-1.5 h-1.5 w-1.5 rounded-full shrink-0" style={{ background: aboutMe || aboutTeam ? brand : 'rgb(var(--acc) / 0.5)' }} />
                   <div className="min-w-0 flex-1">
                     <div className={`text-sm leading-snug ${aboutMe || aboutTeam ? 'font-semibold text-slate-50' : 'text-slate-200'}`}>{n.headline}</div>
-                    <div className="text-[11px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
+                    <div className="text-[13px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
                   </div>
                   {(aboutMe || aboutTeam) && <Badge tone="bad">Tu</Badge>}
                 </li>
@@ -811,9 +919,10 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
               <Avatar kind="person" seed={my.id} label={my.firstName[0] + my.lastName[0]} size={72} ring={gold} />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-black uppercase tracking-[0.18em] text-ink-dim">Il tuo tennista</div>
+              <div className="text-[12px] font-black uppercase tracking-[0.18em] text-ink-dim">Il tuo tennista</div>
               <h2 className="display text-2xl sm:text-3xl font-black text-slate-50 truncate leading-tight">
                 {my.firstName} {my.lastName}
+                {my.nickname && <span className="text-gold text-lg font-bold"> “{my.nickname}”</span>}
               </h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-300">
                 <span className="inline-flex items-center gap-1.5">
@@ -823,7 +932,7 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
                 <span className="text-ink-dim">·</span>
                 <span className="capitalize">{my.style}</span>
                 <span className="text-ink-dim">·</span>
-                <span>{my.dominantHand === 'L' ? 'Mancino' : 'Destro'}</span>
+                <span>{my.dominantHand === 'L' ? 'Mancino' : 'Destro'} · Rovescio a {my.backhand === 'one' ? 'una mano' : 'due mani'}</span>
                 <Badge tone="gold">OVR {my.overall}</Badge>
                 <Badge tone="soft">POT {my.potential}</Badge>
               </div>
@@ -835,11 +944,11 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
               className="rounded-2xl border px-4 sm:px-5 py-3 text-center min-w-[88px]"
               style={{ borderColor: `${gold}55`, background: `${gold}14` }}
             >
-              <div className="text-[9px] font-bold uppercase tracking-wider text-ink-dim">Ranking</div>
+              <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">Ranking</div>
               <div className="display text-3xl sm:text-4xl font-black tabular-nums leading-none mt-1" style={{ color: gold }}>
                 #{my.ranking}
               </div>
-              <div className="text-[10px] text-slate-400 mt-1">best #{my.bestRanking}</div>
+              <div className="text-[12px] text-slate-400 mt-1">best #{my.bestRanking}</div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {[
@@ -849,7 +958,7 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
                 { l: 'Slam', v: my.slams },
               ].map(k => (
                 <div key={k.l} className="rounded-xl bg-black/30 border border-white/5 px-3 py-2 min-w-[72px] text-center">
-                  <div className="text-[8px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
+                  <div className="text-[12px] font-bold uppercase tracking-wider text-ink-dim">{k.l}</div>
                   <div className="text-base font-black tabular-nums text-slate-100 leading-none mt-0.5">{k.v}</div>
                 </div>
               ))}
@@ -880,7 +989,7 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
                     </Badge>
                   )}
                   <span
-                    className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border"
+                    className="inline-flex items-center text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border"
                     style={{
                       color: surfaceColor(nextT.surface),
                       borderColor: `${surfaceColor(nextT.surface)}55`,
@@ -895,7 +1004,7 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
                   })()}
                 </div>
                 {nextEntry && (
-                  <p className="text-[11px] text-ink-muted leading-snug">{nextEntry.hint}</p>
+                  <p className="text-[13px] text-ink-muted leading-snug">{nextEntry.hint}</p>
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
@@ -912,15 +1021,15 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
         <Card title="Forma stagione" subtitle={`${seasonW}W – ${seasonL}L`}>
           <div className="grid grid-cols-3 gap-2 mb-4">
             <div className="rounded-xl bg-black/25 border border-white/5 p-2.5 text-center">
-              <div className="text-[9px] uppercase tracking-wider text-ink-dim">Win%</div>
+              <div className="text-[12px] uppercase tracking-wider text-ink-dim">Win%</div>
               <div className="display text-2xl font-black tabular-nums" style={{ color: gold }}>{winPct}%</div>
             </div>
             <div className="rounded-xl bg-black/25 border border-white/5 p-2.5 text-center">
-              <div className="text-[9px] uppercase tracking-wider text-ink-dim">Match</div>
+              <div className="text-[12px] uppercase tracking-wider text-ink-dim">Match</div>
               <div className="display text-2xl font-black tabular-nums text-slate-100">{seasonM}</div>
             </div>
             <div className="rounded-xl bg-black/25 border border-white/5 p-2.5 text-center">
-              <div className="text-[9px] uppercase tracking-wider text-ink-dim">Morale</div>
+              <div className="text-[12px] uppercase tracking-wider text-ink-dim">Morale</div>
               <div className="display text-2xl font-black tabular-nums text-slate-100">{my.morale}</div>
             </div>
           </div>
@@ -928,7 +1037,7 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
           <div className="space-y-2 mt-2">
             {formBars.map(s => (
               <div key={s.l}>
-                <div className="flex justify-between text-[10px] mb-0.5">
+                <div className="flex justify-between text-[12px] mb-0.5">
                   <span className="font-bold uppercase tracking-wider text-ink-dim">{s.l}</span>
                   <span className="font-black tabular-nums" style={{ color: s.c }}>{s.v}</span>
                 </div>
@@ -945,7 +1054,7 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
           <div className="space-y-2">
             {skillPeek.map(s => (
               <div key={s.l}>
-                <div className="flex justify-between text-[10px] mb-0.5">
+                <div className="flex justify-between text-[12px] mb-0.5">
                   <span className="font-bold text-ink-dim uppercase tracking-wider">{s.l}</span>
                   <span className="font-black tabular-nums text-slate-100">{s.v}</span>
                 </div>
@@ -1015,7 +1124,7 @@ function TennisDashboard({ save, setTab }: { save: Save; setTab?: (id: string) =
                     <div className={`text-sm leading-snug ${aboutMe ? 'font-semibold text-slate-50' : 'text-slate-200'}`}>
                       {n.headline}
                     </div>
-                    <div className="text-[11px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
+                    <div className="text-[13px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
                   </div>
                   {aboutMe && <Badge tone="gold">Tu</Badge>}
                 </li>
@@ -1040,99 +1149,124 @@ function SquadSection({ save }: { save: Save }) {
   const [selected, setSelected] = useState<FootPlayer | null>(null);
   const sortedPlayers = club.players.slice().sort((a, b) => b.overall - a.overall);
   const filtered = filter === 'all' ? sortedPlayers : sortedPlayers.filter(p => posGroup(p.position) === filter);
+  const injuredCount = club.players.filter(p => p.injured.some(i => !i.recovered)).length;
+  const onLoan = club.players.filter(p => loanOf(save, p.id)).length;
+  useRegisterBack(() => setSelected(null));
   return (
-    <>
-    <Card title={`Rosa · ${club.name}`} subtitle={`${club.players.length} giocatori · valore ${formatMoney(club.squadValue)} · clicca per dettaglio`}
-      actions={<select className="input max-w-[12rem]" value={filter} onChange={e => setFilter(e.target.value)}>
-        <option value="all">Tutti</option>
-        <option value="GK">Portieri</option>
-        <option value="DEF">Difensori</option>
-        <option value="MID">Centrocampisti</option>
-        <option value="ATT">Attaccanti</option>
-      </select>}
-    >
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr className="text-xs uppercase tracking-wider text-ink-muted border-b border-line">
-              <th className="text-left font-medium px-2 py-2">Giocatore</th>
-              <th className="px-2 py-2">Età</th>
-              <th className="px-2 py-2">Ruolo</th>
-              <th className="px-2 py-2">OVR</th>
-              <th className="px-2 py-2">POT</th>
-              <th className="px-2 py-2">Forma</th>
-              <th className="px-2 py-2">Morale</th>
-              <th className="text-right px-2 py-2">Valore</th>
-              <th className="px-2 py-2">Stato</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map(p => (
-              <tr key={p.id} className="border-b border-line-soft row-hover cursor-pointer" onClick={() => setSelected(p)}>
-                <td className="px-2 py-2">
-                  <div className="flex items-center gap-2">
-                    <Avatar seed={p.id} label={p.firstName[0] + p.lastName[0]} size={26} />
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Rosa"
+        title={club.name}
+        subtitle={`${club.players.length} giocatori · valore rosa ${formatMoney(club.squadValue)} · ↑↓ naviga · INVIO scheda`}
+        stats={[
+          { label: 'OVR medio', value: Math.round(club.players.reduce((s, p) => s + p.overall, 0) / Math.max(1, club.players.length)), accent: 'brand' },
+          { label: 'Infortunati', value: injuredCount, accent: injuredCount > 3 ? 'bad' : 'ok' },
+          { label: 'In prestito', value: onLoan },
+          { label: 'Morale medio', value: avgMorale(club.players) },
+        ]}
+        actions={
+          <select className="input max-w-[12rem]" value={filter} onChange={e => setFilter(e.target.value)}>
+            <option value="all">Tutti</option>
+            <option value="GK">Portieri</option>
+            <option value="DEF">Difensori</option>
+            <option value="MID">Centrocampisti</option>
+            <option value="ATT">Attaccanti</option>
+          </select>
+        }
+      />
+      <Card padded={false}>
+        <GameTable
+          count={filtered.length}
+          onActivate={(i) => setSelected(filtered[i])}
+          head={(
+            <thead>
+              <tr>
+                <th>Giocatore</th>
+                <th className="tbl-center">Età</th>
+                <th className="tbl-center">Ruolo</th>
+                <th className="tbl-center">OVR</th>
+                <th className="tbl-center">POT</th>
+                <th className="tbl-center">Forma</th>
+                <th className="tbl-center">Morale</th>
+                <th className="tbl-num">Valore</th>
+                <th className="tbl-center">Stato</th>
+              </tr>
+            </thead>
+          )}
+          renderRow={(i) => {
+            const p = filtered[i];
+            return (
+              <>
+                <td className="pl-4">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar seed={p.id} label={p.firstName[0] + p.lastName[0]} size={28} />
                     <div className="min-w-0">
                       <div className="font-medium truncate">
                         {p.firstName} {p.lastName}
-                        {p.id === club.tactics.captainId && <span className="ml-1 text-[10px] text-accent font-black">C</span>}
-                        {p.id === club.tactics.viceCaptainId && <span className="ml-1 text-[10px] text-ink-muted font-black">VC</span>}
+                        {p.id === club.tactics.captainId && <span className="ml-1 text-[12px] text-accent font-black">C</span>}
+                        {p.id === club.tactics.viceCaptainId && <span className="ml-1 text-[12px] text-ink-muted font-black">VC</span>}
                       </div>
-                      <div className="text-[10px] text-ink-dim">{countryName(p.nationality)}</div>
+                      <div className="text-[12px] text-ink-dim">{countryName(p.nationality)}</div>
                     </div>
                   </div>
                 </td>
-                <td className="px-2 py-2 text-center text-ink-muted">{ageAt(p.birthDate, save.world.date)}</td>
-                <td className="px-2 py-2 text-center"><Badge tone="soft">{p.position}</Badge></td>
-                <td className="px-2 py-2 text-center"><span className={`font-bold ${p.overall >= 85 ? 'text-gold' : p.overall >= 75 ? 'text-accent' : ''}`}>{p.overall}</span></td>
-                <td className="px-2 py-2 text-center text-ink-muted">{p.potential}</td>
-                <td className="px-2 py-2 text-center">{p.form > 0 ? `+${p.form}` : p.form}</td>
-                <td className="px-2 py-2 text-center">{p.morale}</td>
-                <td className="px-2 py-2 text-right">{formatMoney(p.value)}</td>
-                <td className="px-2 py-2 text-center">
+                <td className="tbl-center text-ink-muted">{ageAt(p.birthDate, save.world.date)}</td>
+                <td className="tbl-center"><Badge tone="soft">{p.position}</Badge></td>
+                <td className="tbl-center">
+                  <span className={`font-black tabular-nums ${p.overall >= 85 ? 'text-gold' : p.overall >= 75 ? 'text-accent' : ''}`}>{p.overall}</span>
+                </td>
+                <td className="tbl-center text-ink-muted">{p.potential}</td>
+                <td className="tbl-center">
+                  <span className={p.form > 0 ? 'text-ok' : p.form < 0 ? 'text-bad' : 'text-ink-muted'}>{p.form > 0 ? `+${p.form}` : p.form}</span>
+                </td>
+                <td className="tbl-center">
+                  <span className={p.morale >= 70 ? 'text-ok' : p.morale <= 35 ? 'text-bad' : ''}>{p.morale}</span>
+                </td>
+                <td className="tbl-num">{formatMoney(p.value)}</td>
+                <td className="tbl-center">
                   {loanOf(save, p.id) ? <Badge tone="brand">Prestito</Badge>
                     : p.injured.length > 0 ? <Badge tone="bad">Infortunio</Badge>
                       : isOnIntlDuty(save, p.id) ? <Badge tone="brand">Naz.</Badge>
                       : p.suspended > 0 ? <Badge tone="warn">Squal.</Badge>
                         : <Badge tone="ok">Ok</Badge>}
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-    {selected && (
-      <Modal open onClose={() => setSelected(null)} title={`${selected.firstName} ${selected.lastName}`} size="lg"
-        footer={<Button onClick={() => setSelected(null)}>Chiudi</Button>}
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="text-center">
-            <Avatar seed={selected.id} label={selected.firstName[0] + selected.lastName[0]} size={80} />
-            <div className="mt-2 flex flex-wrap gap-1 justify-center">
-              <Badge tone="brand">OVR {selected.overall}</Badge>
-              <Badge tone="soft">POT {selected.potential}</Badge>
-              <Badge tone="soft">{careerPhase(ageAt(selected.birthDate, save.world.date), 'football')}</Badge>
+              </>
+            );
+          }}
+        />
+      </Card>
+      {selected && (
+        <Modal open onClose={() => setSelected(null)} title={`${selected.firstName} ${selected.lastName}`} size="lg"
+          footer={<Button onClick={() => setSelected(null)}>Chiudi</Button>}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="text-center">
+              <Avatar seed={selected.id} label={selected.firstName[0] + selected.lastName[0]} size={80} />
+              <div className="mt-2 flex flex-wrap gap-1 justify-center">
+                <Badge tone="brand">OVR {selected.overall}</Badge>
+                <Badge tone="soft">POT {selected.potential}</Badge>
+                <Badge tone="soft">{careerPhase(ageAt(selected.birthDate, save.world.date), 'football')}</Badge>
+              </div>
+              <div className="text-xs text-ink-muted mt-2">{selected.position}{selected.altPositions?.length ? ` (+${selected.altPositions.join('/')})` : ''} · {ageAt(selected.birthDate, save.world.date)}a · {countryName(selected.nationality)}</div>
+              <div className="text-xs text-ink-muted mt-1">Maglia {selected.shirtName ?? selected.lastName.toUpperCase()} · {selected.preferredFoot === 'L' ? 'Mancino' : 'Destro'}{selected.weakFoot ? ` · Debole ${selected.weakFoot}/5` : ''}</div>
             </div>
-            <div className="text-xs text-ink-muted mt-2">{selected.position} · {ageAt(selected.birthDate, save.world.date)}a · {countryName(selected.nationality)}</div>
-          </div>
-          <div className="sm:col-span-2 space-y-2">
-            {Object.entries(selected.skills).map(([k, v]) => (
-              <div key={k}><div className="flex justify-between text-xs mb-0.5"><span className="capitalize text-ink-muted">{k}</span><span>{v}</span></div><ProgressBar value={v} /></div>
-            ))}
-            <div className="grid grid-cols-3 gap-2 mt-2">
-              <Stat label="Gol" value={selected.seasonStats.goals} />
-              <Stat label="Assist" value={selected.seasonStats.assists} />
-              <Stat label="Media" value={selected.seasonStats.avgRating.toFixed(1)} />
-              <Stat label="Valore" value={formatMoney(selected.value)} />
-              <Stat label="Stipendio" value={formatMoney(selected.wage)} />
-              <Stat label="Contratto" value={selected.contractUntil} />
+            <div className="sm:col-span-2 space-y-2">
+              {Object.entries(selected.skills).map(([k, v]) => (
+                <div key={k}><div className="flex justify-between text-xs mb-0.5"><span className="capitalize text-ink-muted">{k}</span><span>{v}</span></div><ProgressBar value={v} /></div>
+              ))}
+              <div className="grid grid-cols-3 gap-2 mt-2">
+                <Stat label="Gol" value={selected.seasonStats.goals} />
+                <Stat label="Assist" value={selected.seasonStats.assists} />
+                <Stat label="Media" value={selected.seasonStats.avgRating.toFixed(1)} />
+                <Stat label="Valore" value={formatMoney(selected.value)} />
+                <Stat label="Stipendio" value={formatMoney(selected.wage)} />
+                <Stat label="Contratto" value={selected.contractUntil} />
+              </div>
             </div>
           </div>
-        </div>
-      </Modal>
-    )}
-    </>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -1154,8 +1288,18 @@ function TacticsSection({ save, updateActive }: { save: Save; updateActive: (m: 
   const [selSlot, setSelSlot] = useState<number | null>(null);
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <div className="space-y-3">
+      <PageHeader
+        kicker="Settimana"
+        title="Tattiche"
+        subtitle="Ogni cambio di modulo o stile azzera la familiarità."
+        stats={[
+          { label: 'Modulo', value: t.formation, accent: 'brand' },
+          { label: 'Stile', value: styleLabel(t.style) },
+          { label: 'Chimica XI', value: chem, accent: chem >= 70 ? 'ok' : chem >= 50 ? 'brand' : 'warn' },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         <Card title="Campo · formazione" subtitle={`${t.formation} · chimica ${chem}`}
           className="lg:col-span-2"
           actions={
@@ -1172,10 +1316,10 @@ function TacticsSection({ save, updateActive }: { save: Save; updateActive: (m: 
                 setFormation(c, f);
                 noteTacticsChange(s, { formation: f });
               })}
-                className={`btn ${t.formation === f ? 'btn-primary' : 'btn-subtle'}`}>{f}</button>
+                className={`px-2.5 py-1 text-[13px] font-bold rounded-lg border transition-colors ${t.formation === f ? 'bg-accent text-bg border-accent' : 'bg-bg-elevated text-ink border-line-soft hover:bg-line/70'}`}>{f}</button>
             ))}
           </div>
-          <div className="relative w-full max-w-xl mx-auto aspect-[2/3] rounded-2xl overflow-hidden border border-line"
+          <div className="relative w-full max-w-xl mx-auto h-[90px] rounded-2xl overflow-hidden border border-line"
             style={{
               background: 'linear-gradient(180deg, #1a6b3c 0%, #14532d 40%, #166534 60%, #14532d 100%)',
             }}
@@ -1197,11 +1341,11 @@ function TacticsSection({ save, updateActive }: { save: Save; updateActive: (m: 
                   className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 group ${selSlot === slot.index ? 'z-20' : 'z-10'}`}
                   style={{ left: `${slot.x}%`, top: `${100 - slot.y}%` }}
                 >
-                  <div className={`h-10 w-10 rounded-full border-2 flex items-center justify-center text-[10px] font-bold shadow-lg transition
+                  <div className={`h-10 w-10 rounded-full border-2 flex items-center justify-center text-[12px] font-bold shadow-lg transition
                     ${selSlot === slot.index ? 'border-accent bg-accent text-white scale-110' : p ? 'border-white/70 bg-bg-card/90 text-ink' : 'border-dashed border-white/40 bg-black/30 text-white/70'}`}>
                     {p ? p.overall : slot.label}
                   </div>
-                  <span className="text-[10px] font-semibold text-white drop-shadow-md max-w-[4.5rem] truncate">
+                  <span className="text-[12px] font-semibold text-white drop-shadow-md max-w-[4.5rem] truncate">
                     {p ? `${p.id === t.captainId ? '© ' : p.id === t.viceCaptainId ? 'v ' : ''}${p.lastName}` : slot.role}
                   </span>
                 </button>
@@ -1229,7 +1373,7 @@ function TacticsSection({ save, updateActive }: { save: Save; updateActive: (m: 
         </Card>
         <div className="space-y-4">
           <Card title="Istruzioni">
-            <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
               <Slider label="Pressing" value={t.pressing} onChange={v => updateActive(s => { const c = s.football!.clubs.find(x => x.id === club.id)!; c.tactics.pressing = v; })} />
               <Slider label="Linea difensiva" value={t.defensiveLine} onChange={v => updateActive(s => { const c = s.football!.clubs.find(x => x.id === club.id)!; c.tactics.defensiveLine = v; })} />
               <Slider label="Ampiezza" value={t.width} onChange={v => updateActive(s => { const c = s.football!.clubs.find(x => x.id === club.id)!; c.tactics.width = v; })} />
@@ -1237,34 +1381,38 @@ function TacticsSection({ save, updateActive }: { save: Save; updateActive: (m: 
               <Slider label="Aggressività" value={t.aggression} onChange={v => updateActive(s => { const c = s.football!.clubs.find(x => x.id === club.id)!; c.tactics.aggression = v; })} />
             </div>
           </Card>
-          <Card title="Stile" subtitle="Influenza prestazioni e rischio">
-            <div className="flex flex-wrap gap-2 mb-3">
-              {(['possession','pressing','counter','defensive','balanced','attacking'] as const).map(st => (
-                <button key={st} onClick={() => updateActive(s => {
-                  const c = s.football!.clubs.find(x => x.id === club.id)!;
-                  c.tactics.style = st;
-                  noteTacticsChange(s, { style: st });
-                })}
-                  className={`btn ${t.style === st ? 'btn-primary' : 'btn-subtle'}`}>{styleLabel(st)}</button>
-              ))}
-            </div>
-            <div className="space-y-2 text-sm">
-              <PickPlayer label="Capitano" value={t.captainId} players={club.players} date={save.world.date} onChange={id => updateActive(s => {
-                const c = s.football!.clubs.find(x => x.id === club.id)!;
-                setArmband(c, 'captain', id, s.world.date);
-              })} />
-              <PickPlayer label="Vice-capitano" value={t.viceCaptainId} players={club.players} date={save.world.date} onChange={id => updateActive(s => {
-                const c = s.football!.clubs.find(x => x.id === club.id)!;
-                setArmband(c, 'vice', id, s.world.date);
-              })} />
-              <PickPlayer label="Rigorista 1" value={t.penaltyTakers[0]} players={club.players} onChange={id => updateActive(s => { const c = s.football!.clubs.find(x => x.id === club.id)!; c.tactics.penaltyTakers = [id, ...c.tactics.penaltyTakers.slice(1)]; })} />
-            </div>
-            <div className="mt-3"><Stat label="Chimica XI" value={chem} accent={chem >= 70 ? 'ok' : chem >= 50 ? 'brand' : 'warn'} /></div>
-          </Card>
-          <FamiliarityCard save={save} />
-          <DressingRoomCard save={save} />
-          <SetPiecesCard save={save} updateActive={updateActive} />
         </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
+        <Card title="Stile" subtitle="Influenza prestazioni e rischio">
+          <label className="block mb-3">
+            <span className="label">Stile di gioco</span>
+            <select className="input" value={t.style} onChange={e => updateActive(s => {
+              const c = s.football!.clubs.find(x => x.id === club.id)!;
+              const st = e.target.value as FootTacticStyle;
+              c.tactics.style = st;
+              noteTacticsChange(s, { style: st });
+            })}>
+              {(['possession','pressing','counter','defensive','balanced','attacking'] as const).map(st => (
+                <option key={st} value={st}>{styleLabel(st)}</option>
+              ))}
+            </select>
+          </label>
+          <div className="grid grid-cols-3 gap-2 mb-3">
+            <PickPlayer label="Capitano" value={t.captainId} players={club.players} date={save.world.date} onChange={id => updateActive(s => {
+              const c = s.football!.clubs.find(x => x.id === club.id)!;
+              setArmband(c, 'captain', id, s.world.date);
+            })} />
+            <PickPlayer label="Vice" value={t.viceCaptainId} players={club.players} date={save.world.date} onChange={id => updateActive(s => {
+              const c = s.football!.clubs.find(x => x.id === club.id)!;
+              setArmband(c, 'vice', id, s.world.date);
+            })} />
+            <PickPlayer label="Rigorista" value={t.penaltyTakers[0]} players={club.players} onChange={id => updateActive(s => { const c = s.football!.clubs.find(x => x.id === club.id)!; c.tactics.penaltyTakers = [id, ...c.tactics.penaltyTakers.slice(1)]; })} />
+          </div>
+        </Card>
+        <FamiliarityCard save={save} />
+        <DressingRoomCard save={save} />
+        <SetPiecesCard save={save} updateActive={updateActive} />
       </div>
     </div>
   );
@@ -1275,26 +1423,20 @@ function SetPiecesCard({ save, updateActive }: { save: Save; updateActive: (m: (
   const routines: SetPieceRoutine[] = ['near_post', 'far_post', 'edge_box', 'short', 'direct'];
   return (
     <Card title="Piazzati" subtitle="Contano in Match Day e nella sim batch">
-      <div className="space-y-2 text-sm">
-        <div>
-          <div className="label">Calci d'angolo</div>
-          <div className="flex flex-wrap gap-1.5">
-            {routines.filter(r => r !== 'direct').map(r => (
-              <button key={r} className={`btn ${plan.cornerRoutine === r ? 'btn-primary' : 'btn-subtle'}`}
-                onClick={() => updateActive(s => setSetPiecePlan(s, { cornerRoutine: r }))}>{routineLabel(r)}</button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="label">Punizioni</div>
-          <div className="flex flex-wrap gap-1.5">
-            {routines.filter(r => r === 'direct' || r === 'edge_box' || r === 'short').map(r => (
-              <button key={r} className={`btn ${plan.freeKickRoutine === r ? 'btn-primary' : 'btn-subtle'}`}
-                onClick={() => updateActive(s => setSetPiecePlan(s, { freeKickRoutine: r }))}>{routineLabel(r)}</button>
-            ))}
-          </div>
-        </div>
-        <Slider label="Enfasi piazzati" value={plan.emphasis} onChange={v => updateActive(s => setSetPiecePlan(s, { emphasis: v }))} />
+      <div className="grid grid-cols-3 gap-3 text-sm">
+        <label className="block">
+          <span className="label">Calci d'angolo</span>
+          <select className="input" value={plan.cornerRoutine} onChange={e => updateActive(s => setSetPiecePlan(s, { cornerRoutine: e.target.value as SetPieceRoutine }))}>
+            {routines.filter(r => r !== 'direct').map(r => <option key={r} value={r}>{routineLabel(r)}</option>)}
+          </select>
+        </label>
+        <label className="block">
+          <span className="label">Punizioni</span>
+          <select className="input" value={plan.freeKickRoutine} onChange={e => updateActive(s => setSetPiecePlan(s, { freeKickRoutine: e.target.value as SetPieceRoutine }))}>
+            {routines.filter(r => r === 'direct' || r === 'edge_box' || r === 'short').map(r => <option key={r} value={r}>{routineLabel(r)}</option>)}
+          </select>
+        </label>
+        <Slider label="Enfasi" value={plan.emphasis} onChange={v => updateActive(s => setSetPiecePlan(s, { emphasis: v }))} />
       </div>
     </Card>
   );
@@ -1345,8 +1487,6 @@ function FamiliarityCard({ save }: { save: Save }) {
           <ProgressBar value={fam.styleScore} accent={fam.styleScore >= 70 ? 'ok' : fam.styleScore >= 50 ? 'brand' : 'warn'} />
         </div>
         <Stat label="Effetto XI" value={`${delta >= 0 ? '+' : ''}${delta}%`} accent={delta >= 0 ? 'ok' : 'warn'} />
-        <p className="text-xs text-ink-muted">{familiarityHint(fam)}</p>
-        <p className="text-[11px] text-ink-dim">Allenamento “Tattico” accelera l'assimilazione.</p>
       </div>
     </Card>
   );
@@ -1374,6 +1514,13 @@ function DressingRoomCard({ save }: { save: Save }) {
 /* =========================================================================
  *  TRAINING
  *  ========================================================================= */
+/**
+ * Effect chips shown in the UI mirror the real deltas applied by
+ * `applyWeeklyTraining` (engine/common/training.ts). They are static by
+ * design: clicks never mutate attributes, the weekly tick does.
+ */
+interface FocusEffect { label: string; delta: string; tone: 'ok' | 'warn' | 'bad' | 'soft'; }
+
 function TrainingSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const plan = getTrainingPlan(save);
   const club = useClub(save);
@@ -1381,59 +1528,237 @@ function TrainingSection({ save, updateActive }: { save: Save; updateActive: (m:
   if (save.sport === 'f1') {
     const me = save.f1?.teams.flatMap(t => t.drivers).find(d => d.id === save.controlledAthleteId);
     const focus = plan.f1 ?? 'recovery';
+    const options: { id: F1Focus; label: string; desc: string; effects: FocusEffect[] }[] = [
+      { id: 'simulator', label: 'Simulatore', desc: 'Giri al simulatore sul circuito di riferimento: ritmo e preparazione alle qualifiche.', effects: [{ label: 'Qualifica', delta: '+0.3', tone: 'ok' }, { label: 'Fatica', delta: '+3', tone: 'warn' }] },
+      { id: 'fitness', label: 'Fitness', desc: 'Ciclismo, collo e core: resistenza e concentrazione nei GP caldi.', effects: [{ label: 'Concentrazione', delta: '+0.25', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+      { id: 'tyre_mgmt', label: 'Gomme', desc: 'Studio degrado e warm-up: meno pit stop anticipati, stint più lunghi.', effects: [{ label: 'Gestione gomme', delta: '+0.35', tone: 'ok' }, { label: 'Fatica', delta: '+2', tone: 'soft' }] },
+      { id: 'starts', label: 'Partenze', desc: 'Procedure di partenza e reazione ai semafori: posizioni guadagnate al via.', effects: [{ label: 'Velocità pura', delta: '+0.22', tone: 'ok' }, { label: 'Fatica', delta: '+4', tone: 'warn' }] },
+      { id: 'recovery', label: 'Recupero', desc: 'Settimana leggera: fisioterapia e riposo per smaltire la fatica.', effects: [{ label: 'Fatica', delta: '−12', tone: 'ok' }, { label: 'Morale', delta: '+2', tone: 'ok' }] },
+    ];
     return (
-      <Card title="Piano settimanale pilota" subtitle="Si applica al prossimo avanzamento di 7 giorni">
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
-          {(['simulator', 'fitness', 'tyre_mgmt', 'starts', 'recovery'] as const).map(f => (
-            <button key={f} className={`btn ${focus === f ? 'btn-primary' : 'btn-subtle'}`} onClick={() => {
-              updateActive(s => setTrainingPlan(s, { f1: f as F1Focus }));
-            }}>{f1Label(f)}</button>
-          ))}
-        </div>
-        {me && <div className="grid grid-cols-3 gap-2"><Stat label="Fatica" value={Math.round(me.fatigue)} /><Stat label="Forma" value={me.form > 0 ? `+${me.form}` : me.form} /><Stat label="Morale" value={Math.round(me.morale)} /></div>}
-        <p className="text-sm text-ink-muted mt-3">{plan.lastNote ?? 'Nessuna sessione ancora applicata. Avanza una settimana.'}</p>
-      </Card>
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Preparazione"
+          title="Allenamento pilota"
+          subtitle="Un solo focus a settimana. Si applica al prossimo avanzamento di 7 giorni, insieme a forma e morale."
+          actions={me ? (
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-bg-card border border-line text-xs">
+              <span className="text-ink-dim font-bold uppercase tracking-wider text-[12px]">Pilota</span>
+              <span className="font-bold">{me.firstName[0]}. {me.lastName}</span>
+              <Badge tone="soft">Forma {me.form > 0 ? `+${me.form}` : me.form}</Badge>
+            </span>
+          ) : undefined}
+        />
+        {me && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Stat label="Fatica" value={Math.round(me.fatigue)} accent={me.fatigue > 70 ? 'bad' : me.fatigue > 45 ? 'warn' : 'ok'} />
+            <Stat label="Forma" value={me.form > 0 ? `+${me.form}` : me.form} accent={me.form > 0 ? 'ok' : undefined} />
+            <Stat label="Morale" value={Math.round(me.morale)} />
+            <Stat label="Reputazione" value={me.reputation} accent="brand" />
+          </div>
+        )}
+        {(() => {
+          const perfOptions = options.filter(o => o.id !== 'recovery');
+          const recoveryOption = options.find(o => o.id === 'recovery')!;
+          return (
+            <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
+              <div className="lg:col-span-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-[0.16em] text-white">Performance</h3>
+                  <span className="text-xs text-ink-muted">Scegli 1 focus a settimana</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {perfOptions.map(o => (
+                    <FocusCard
+                      key={o.id}
+                      selected={focus === o.id}
+                      label={o.label}
+                      desc={o.desc}
+                      effects={o.effects}
+                      onClick={() => updateActive(s => setTrainingPlan(s, { f1: o.id }))}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="lg:col-span-1 flex flex-col gap-3 lg:row-span-2">
+                <div className="text-[11px] font-black uppercase tracking-[0.16em] text-white/40">Recupero</div>
+                <div className="flex-1 flex flex-col min-h-[320px] lg:min-h-0">
+                  <div className="flex-1 flex flex-col [&>button]:flex-1 [&>button]:h-full">
+                    <FocusCard
+                      key={recoveryOption.id}
+                      selected={focus === recoveryOption.id}
+                      label={recoveryOption.label}
+                      desc={recoveryOption.desc}
+                      effects={recoveryOption.effects}
+                      onClick={() => updateActive(s => setTrainingPlan(s, { f1: recoveryOption.id }))}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+        <PlanStatusNote save={save} plan={plan} />
+      </div>
     );
   }
 
   if (save.sport === 'tennis') {
     const me = useControlledTennisPlayer(save);
     const focus = plan.tennis ?? 'recovery';
+    const options: { id: TennisFocus; label: string; desc: string; effects: FocusEffect[] }[] = [
+      { id: 'serve', label: 'Servizio', desc: 'Palle nuove e pattern di servizio: prime più pesanti, meno doppi falli.', effects: [{ label: 'Servizio', delta: '+0.35', tone: 'ok' }, { label: 'Fatica', delta: '+6', tone: 'warn' }] },
+      { id: 'return', label: 'Risposta', desc: 'Lettura della battuta avversaria e risposta aggressiva.', effects: [{ label: 'Risposta', delta: '+0.35', tone: 'ok' }, { label: 'Fatica', delta: '+6', tone: 'warn' }] },
+      { id: 'endurance', label: 'Resistenza', desc: 'Fondo aerobico e gambe: il terzo set e la trasferta pesano meno.', effects: [{ label: 'Resistenza', delta: '+0.35', tone: 'ok' }, { label: 'Fatica', delta: '+9', tone: 'bad' }] },
+      { id: 'mental', label: 'Mentale', desc: 'Lavoro con il mental coach: concentrazione e fiducia nei punti pesanti.', effects: [{ label: 'Concentrazione', delta: '+0.3', tone: 'ok' }, { label: 'Confidenza', delta: '+2', tone: 'ok' }, { label: 'Fatica', delta: '+6', tone: 'warn' }] },
+      { id: 'recovery', label: 'Recupero', desc: 'Settimana di scarico e fisioterapia: la fatica scende subito.', effects: [{ label: 'Fatica', delta: '−16', tone: 'ok' }] },
+    ];
     return (
-      <Card title="Piano settimanale tennis" subtitle="Carico e recupero sul tick settimanale">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
-          {(['serve', 'return', 'endurance', 'mental', 'recovery'] as const).map(f => (
-            <button key={f} className={`btn ${focus === f ? 'btn-primary' : 'btn-subtle'}`} onClick={() => {
-              updateActive(s => setTrainingPlan(s, { tennis: f as TennisFocus }));
-            }}>{tennisLabel(f)}</button>
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Preparazione"
+          title="Allenamento tennis"
+          subtitle="Carico e recupero sul tick settimanale. In settimana di torneo il piano agisce tra un match e l'altro."
+        />
+        {me && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Stat label="Fatica" value={Math.round(me.fatigue)} accent={me.fatigue > 70 ? 'bad' : me.fatigue > 45 ? 'warn' : 'ok'} />
+            <Stat label="Forma" value={me.form > 0 ? `+${me.form}` : me.form} accent={me.form > 0 ? 'ok' : undefined} />
+            <Stat label="Confidenza" value={Math.round(me.confidence)} />
+            <Stat label="OVR" value={me.overall} accent="brand" />
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5">
+          {options.map(o => (
+            <FocusCard
+              key={o.id}
+              selected={focus === o.id}
+              label={o.label}
+              desc={o.desc}
+              effects={o.effects}
+              onClick={() => updateActive(s => setTrainingPlan(s, { tennis: o.id }))}
+            />
           ))}
         </div>
-        {me && <div className="grid grid-cols-3 gap-2"><Stat label="Fatica" value={Math.round(me.fatigue)} /><Stat label="Forma" value={me.form > 0 ? `+${me.form}` : me.form} /><Stat label="Confidenza" value={Math.round(me.confidence)} /></div>}
-        <p className="text-sm text-ink-muted mt-3">{plan.lastNote ?? 'Il piano parte dal prossimo +1 settimana.'}</p>
-      </Card>
+        <PlanStatusNote save={save} plan={plan} />
+      </div>
     );
   }
 
   const focus = plan.football ?? 'recovery';
   const athlete = !club ? save.football?.clubs.flatMap(c => c.players).find(p => p.id === save.controlledAthleteId) : undefined;
-  const foci = (club
-    ? (['recovery','intensity','tactics','technical','physical','defense','attack','possession'] as const)
-    : (['recovery','attack','technical','physical','defense'] as const));
+  const options: { id: FootFocus; label: string; desc: string; effects: FocusEffect[] }[] = (club
+    ? [
+      { id: 'recovery', label: 'Recupero', desc: 'Scarico e fisioterapia per tutta la rosa: fatica giù prima della gara.', effects: [{ label: 'Fatica rosa', delta: '−14', tone: 'ok' }, { label: 'Morale', delta: '+1', tone: 'ok' }] },
+      { id: 'intensity', label: 'Intensità', desc: 'Settimana ad alta tensione: forma in rampa, ma le gambe pagano.', effects: [{ label: 'Forma', delta: '+0.35', tone: 'ok' }, { label: 'Fatica', delta: '+10', tone: 'bad' }] },
+      { id: 'tactics', label: 'Tattica', desc: 'Schemi e situazioni di gioco: forma in salita con carico leggero.', effects: [{ label: 'Forma', delta: '+0.2', tone: 'ok' }, { label: 'Fatica', delta: '+4', tone: 'warn' }] },
+      { id: 'technical', label: 'Tecnica', desc: 'Controllo palla e passaggi: dribbling e passing crescono.', effects: [{ label: 'Dribbling', delta: '+0.22', tone: 'ok' }, { label: 'Passing', delta: '+0.22', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+      { id: 'physical', label: 'Fisico', desc: 'Forza e scatti: pace e fisicità in crescita, carico più alto.', effects: [{ label: 'Pace', delta: '+0.18', tone: 'ok' }, { label: 'Fisico', delta: '+0.2', tone: 'ok' }, { label: 'Fatica', delta: '+8', tone: 'bad' }] },
+      { id: 'defense', label: 'Difesa', desc: 'Linea e letture difensive: reparto più solido.', effects: [{ label: 'Difendere', delta: '+0.25', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+      { id: 'attack', label: 'Attacco', desc: 'Conclusioni e attacco agli spazi: più pericolosità davanti.', effects: [{ label: 'Tiro', delta: '+0.25', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+      { id: 'possession', label: 'Possesso', desc: 'Circolazione e uscita dal pressing: dribbling e passing crescono.', effects: [{ label: 'Dribbling', delta: '+0.22', tone: 'ok' }, { label: 'Passing', delta: '+0.22', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+    ]
+    : [
+      { id: 'recovery', label: 'Recupero', desc: 'Scarico mirato: fatica giù e morale su prima della gara.', effects: [{ label: 'Fatica', delta: '−14', tone: 'ok' }, { label: 'Morale', delta: '+1', tone: 'ok' }] },
+      { id: 'attack', label: 'Attacco', desc: 'Finalizzazione in area: il tiro cresce.', effects: [{ label: 'Tiro', delta: '+0.25', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+      { id: 'technical', label: 'Tecnica', desc: 'Tocco e passaggi: dribbling e passing in crescita.', effects: [{ label: 'Dribbling', delta: '+0.22', tone: 'ok' }, { label: 'Passing', delta: '+0.22', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+      { id: 'physical', label: 'Fisico', desc: 'Accelerazioni e duelli: pace e fisicità su.', effects: [{ label: 'Pace', delta: '+0.18', tone: 'ok' }, { label: 'Fisico', delta: '+0.2', tone: 'ok' }, { label: 'Fatica', delta: '+8', tone: 'bad' }] },
+      { id: 'defense', label: 'Difesa', desc: 'Posizione e letture: più solidità.', effects: [{ label: 'Difendere', delta: '+0.25', tone: 'ok' }, { label: 'Fatica', delta: '+5', tone: 'warn' }] },
+    ]);
   return (
-    <Card title={club ? 'Piano settimanale squadra' : 'Piano individuale'} subtitle="Un solo focus a settimana. I click non alzano gli attributi.">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-        {foci.map(f => (
-          <button key={f} onClick={() => {
-            updateActive(s => {
-              setTrainingPlan(s, { football: f as FootFocus });
-              s.flags.trainingFocus = f;
-            });
-          }} className={`btn ${focus === f ? 'btn-primary' : 'btn-subtle'}`}>{footLabel(f)}</button>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Preparazione"
+        title={club ? `Allenamento · ${club.name}` : 'Allenamento individuale'}
+        subtitle="Un solo focus a settimana. I click non alzano gli attributi: la crescita arriva dal tick settimanale. I giovani in fase rising crescono di più, il potenziale è un tetto."
+        stats={
+          club
+            ? [
+              { label: 'Rosa', value: club.players.length },
+              { label: 'OVR medio', value: Math.round(club.players.reduce((s, p) => s + p.overall, 0) / Math.max(1, club.players.length)), accent: 'brand' },
+              { label: 'Fatica media', value: Math.round(club.players.reduce((s, p) => s + p.fatigue, 0) / Math.max(1, club.players.length)), accent: 'warn' },
+            ]
+            : athlete
+              ? [
+                { label: 'OVR', value: athlete.overall, accent: 'brand' },
+                { label: 'POT', value: athlete.potential },
+                { label: 'Fatica', value: Math.round(athlete.fatigue), accent: athlete.fatigue > 70 ? 'bad' : 'warn' },
+              ]
+              : undefined
+        }
+      />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+        {options.map(o => (
+          <FocusCard
+            key={o.id}
+            selected={focus === o.id}
+            label={o.label}
+            desc={o.desc}
+            effects={o.effects}
+            onClick={() => {
+              updateActive(s => {
+                setTrainingPlan(s, { football: o.id });
+                s.flags.trainingFocus = o.id;
+              });
+            }}
+          />
         ))}
       </div>
-      {athlete && <div className="grid grid-cols-3 gap-2 mb-3"><Stat label="OVR" value={athlete.overall} accent="brand" /><Stat label="Fatica" value={Math.round(athlete.fatigue)} /><Stat label="Fase" value={careerPhase(ageFromBirth(athlete.birthDate, save.world.date), 'football')} /></div>}
-      <p className="text-sm text-ink-muted">{plan.lastNote ?? 'Avanza una settimana per applicare il piano. I giovani in rising crescono di più, il potenziale è un tetto.'}</p>
-    </Card>
+      {club && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <Stat label="Fiducia board" value={`${Number(save.flags.boardConfidence ?? 65)}%`} accent={Number(save.flags.boardConfidence ?? 65) < 35 ? 'bad' : 'brand'} />
+          <Stat label="Infortunati" value={club.players.filter(p => p.injured.some(i => !i.recovered)).length} accent={club.players.filter(p => p.injured.some(i => !i.recovered)).length > 3 ? 'bad' : 'ok'} />
+          <Stat label="Morale medio" value={avgMorale(club.players)} />
+          <Stat label="Forma media" value={avgForm(club.players)} />
+        </div>
+      )}
+      <PlanStatusNote save={save} plan={plan} />
+    </div>
+  );
+}
+
+function FocusCard({ selected, label, desc, effects, onClick }: {
+  selected: boolean;
+  label: string;
+  desc: string;
+  effects: FocusEffect[];
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={clsx('focus-card', selected && 'focus-card-on')} onClick={onClick}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="display text-[17px] font-bold uppercase tracking-wide text-ink">{label}</span>
+        {selected && (
+          <span className="h-2 w-2 rounded-full bg-accent animate-soft-pulse shrink-0" />
+        )}
+      </div>
+      <p className="text-xs text-ink-muted mt-1 leading-snug min-h-[2.4rem]">{desc}</p>
+      <div className="mt-2.5 flex flex-wrap gap-1">
+        {effects.map(e => (
+          <span key={e.label} className="text-[12px] font-bold rounded-md px-1.5 py-0.5 border border-line-soft bg-bg-sunken tabular-nums">
+            {e.label}{' '}
+            <span className={e.tone === 'ok' ? 'text-ok' : e.tone === 'bad' ? 'text-bad' : e.tone === 'warn' ? 'text-warn' : 'text-ink-muted'}>
+              {e.delta}
+            </span>
+          </span>
+        ))}
+      </div>
+    </button>
+  );
+}
+
+function PlanStatusNote({ save, plan }: { save: Save; plan: ReturnType<typeof getTrainingPlan> }) {
+  return (
+    <div className="rounded-xl border border-line-soft bg-bg-card px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <div className="flex items-center gap-2">
+        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+        <span className="text-xs font-bold uppercase tracking-[0.12em] text-ink-dim">Piano attivo</span>
+      </div>
+      <span className="text-sm text-ink">
+        {save.sport === 'f1' ? `Focus ${f1Label(plan.f1 ?? 'recovery')}` : save.sport === 'tennis' ? `Focus ${tennisLabel(plan.tennis ?? 'recovery')}` : `Focus ${footLabel(plan.football ?? (typeof save.flags.trainingFocus === 'string' ? save.flags.trainingFocus : 'recovery'))}`}
+      </span>
+      <span className="text-xs text-ink-muted">{plan.lastNote ?? 'Avanza una settimana per applicare il piano.'}</span>
+    </div>
   );
 }
 
@@ -1456,11 +1781,17 @@ function TransfersSection({ save, updateActive }: { save: Save; updateActive: (m
   const offers = getOffers(save).filter(o => o.status === 'countered' || o.status === 'pending');
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 items-center">
-        <Badge tone={win.open ? 'ok' : 'warn'}>{win.label}</Badge>
-        <span className="text-xs text-ink-muted">{win.daysHint}</span>
-      </div>
+    <div className="space-y-3">
+      <PageHeader
+        kicker="Mercato"
+        title="Trasferimenti"
+        subtitle={win.open ? 'Finestra aperta: le offerte vengono valutate dai club.' : 'Fuori sessione: puoi comunque trattare, ma i club IA si muovono in finestra.'}
+        stats={[
+          { label: 'Budget', value: formatMoney(save.finances.transferBudget), accent: 'brand' },
+          { label: 'Finestra', value: win.open ? 'Aperta' : 'Chiusa', accent: win.open ? 'ok' : 'warn', sub: win.daysHint },
+          { label: 'Trattative', value: offers.length, accent: offers.length > 0 ? 'gold' : 'ink' },
+        ]}
+      />
       <div className="flex flex-wrap gap-2 items-center">
         {([
           ['clubs', 'Club-to-club'],
@@ -1469,9 +1800,9 @@ function TransfersSection({ save, updateActive }: { save: Save; updateActive: (m
           ['loans', 'Prestiti'],
           ['offers', `Trattative (${offers.length})`],
         ] as const).map(([id, label]) => (
-          <Button key={id} variant={tab === id ? 'primary' : 'subtle'} onClick={() => setTab(id)}>{label}</Button>
+          <Button key={id} variant={tab === id ? 'primary' : 'subtle'} onClick={() => { setTab(id); }}>{label}</Button>
         ))}
-        <select className="input max-w-[10rem] ml-auto" value={filter} onChange={e => setFilter(e.target.value)}>
+        <select className="input max-w-[10rem] ml-auto" value={filter} onChange={e => { setFilter(e.target.value); }}>
           <option value="all">Tutti</option><option value="GK">Portieri</option><option value="DEF">Difensori</option><option value="MID">Centrocampisti</option><option value="ATT">Attaccanti</option>
         </select>
       </div>
@@ -1491,8 +1822,8 @@ function TransfersSection({ save, updateActive }: { save: Save; updateActive: (m
                       Offerta {formatMoney(o.bid)}{o.counterBid ? ` · Controfferta ${formatMoney(o.counterBid)}` : ''} · {o.status}
                       {o.agentName ? ` · Agente ${o.agentName}` : ''}
                     </div>
-                    {o.clauses && <div className="text-[11px] text-accent mt-0.5">{clauseSummary(o.clauses)}</div>}
-                    {o.playerHappiness != null && <div className="text-[11px] text-ink-muted">Gradimento giocatore: {o.playerHappiness}%</div>}
+                    {o.clauses && <div className="text-[13px] text-accent mt-0.5">{clauseSummary(o.clauses)}</div>}
+                    {o.playerHappiness != null && <div className="text-[13px] text-ink-muted">Gradimento giocatore: {o.playerHappiness}%</div>}
                   </div>
                   <div className="flex gap-2">
                     {o.status === 'countered' && (
@@ -1527,35 +1858,35 @@ function TransfersSection({ save, updateActive }: { save: Save; updateActive: (m
           </ul>
         )}
         {tab === 'free' && (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead><tr className="text-xs uppercase text-ink-muted border-b border-line"><th className="text-left px-2 py-2">Giocatore</th><th className="px-2 py-2">OVR</th><th className="text-right px-2 py-2">Valore</th><th /></tr></thead>
-              <tbody>
-                {freeAgents.map(p => (
-                  <tr key={p.id} className="border-b border-line-soft">
-                    <td className="px-2 py-2">{p.firstName} {p.lastName} <Badge tone="soft">{p.position}</Badge></td>
-                    <td className="px-2 py-2 text-center">{p.overall}</td>
-                    <td className="px-2 py-2 text-right">{formatMoney(p.value)}</td>
-                    <td className="px-2 py-2 text-right">
-                      <Button variant="primary" disabled={p.value > save.finances.transferBudget} onClick={() => updateActive(s => {
-                        const c = s.football!.clubs.find(x => x.id === club.id)!;
-                        const idx = s.football!.freeAgents.findIndex(x => x.id === p.id);
-                        if (idx < 0) return;
-                        const pl = s.football!.freeAgents.splice(idx, 1)[0];
-                        c.players.unshift(pl);
-                        c.squadValue += pl.value;
-                        s.finances.transferBudget -= pl.value;
-                        s.finances.balance -= pl.value;
-                        s.football!.transfers.unshift({ id: uid('t'), date: s.world.date, from: 'Free agent', to: c.name, playerId: pl.id, fee: pl.value, loan: false });
-                        s.news.unshift({ id: uid('news'), date: s.world.date, sport: 'football', headline: `Colpo di mercato: ${pl.firstName} ${pl.lastName} firma con il ${c.name}.`, body: '', category: 'transfer', scope: 'career' });
-                        setMsg(`Firmato ${pl.lastName}`);
-                      })}>Firma</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <GameTable
+            count={freeAgents.length}
+            head={<thead><tr className="text-xs uppercase text-ink-muted border-b border-line"><th className="text-left px-2 py-2">Giocatore</th><th className="px-2 py-2">OVR</th><th className="text-right px-2 py-2">Valore</th><th /></tr></thead>}
+            renderRow={(i) => {
+              const p = freeAgents[i];
+              return (
+                <>
+                  <td className="px-2 py-2">{p.firstName} {p.lastName} <Badge tone="soft">{p.position}</Badge></td>
+                  <td className="px-2 py-2 text-center">{p.overall}</td>
+                  <td className="px-2 py-2 text-right">{formatMoney(p.value)}</td>
+                  <td className="px-2 py-2 text-right">
+                    <Button variant="primary" disabled={p.value > save.finances.transferBudget} onClick={() => updateActive(s => {
+                      const c = s.football!.clubs.find(x => x.id === club.id)!;
+                      const idx = s.football!.freeAgents.findIndex(x => x.id === p.id);
+                      if (idx < 0) return;
+                      const pl = s.football!.freeAgents.splice(idx, 1)[0];
+                      c.players.unshift(pl);
+                      c.squadValue += pl.value;
+                      s.finances.transferBudget -= pl.value;
+                      s.finances.balance -= pl.value;
+                      s.football!.transfers.unshift({ id: uid('t'), date: s.world.date, from: 'Free agent', to: c.name, playerId: pl.id, fee: pl.value, loan: false });
+                      s.news.unshift({ id: uid('news'), date: s.world.date, sport: 'football', headline: `Colpo di mercato: ${pl.firstName} ${pl.lastName} firma con il ${c.name}.`, body: '', category: 'transfer', scope: 'career' });
+                      setMsg(`Firmato ${pl.lastName}`);
+                    })}>Firma</Button>
+                  </td>
+                </>
+              );
+            }}
+          />
         )}
         {tab === 'loans' && (
           <div className="space-y-4 text-sm">
@@ -1573,7 +1904,7 @@ function TransfersSection({ save, updateActive }: { save: Save; updateActive: (m
                       <li key={l.playerId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5">
                         <div>
                           <div>{l.playerName} · {l.position} · {l.hostClubName}</div>
-                          <div className="text-[11px] text-ink-muted">{l.weeksLeft} sett · {l.apps} pres · +{l.ovrGain} OVR · fee {formatMoney(l.fee)}</div>
+                          <div className="text-[13px] text-ink-muted">{l.weeksLeft} sett · {l.apps} pres · +{l.ovrGain} OVR · fee {formatMoney(l.fee)}</div>
                         </div>
                         <Button variant="subtle" onClick={() => updateActive(s => setMsg(recallSeniorLoan(s, l.playerId).message))}>Richiamo</Button>
                       </li>
@@ -1606,43 +1937,43 @@ function TransfersSection({ save, updateActive }: { save: Save; updateActive: (m
           </div>
         )}
         {tab === 'clubs' && (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead><tr className="text-xs uppercase text-ink-muted border-b border-line">
-                <th className="text-left px-2 py-2">Giocatore</th><th className="px-2 py-2">Club</th><th className="px-2 py-2">OVR</th>
-                <th className="text-right px-2 py-2">Chiede</th><th className="px-2 py-2" /></tr></thead>
-              <tbody>
-                {market.map(({ player: p, club: sc, askPrice }) => (
-                  <tr key={p.id} className="border-b border-line-soft row-hover">
-                    <td className="px-2 py-2"><div className="flex items-center gap-2"><Avatar seed={p.id} label={p.firstName[0] + p.lastName[0]} size={22} /><span>{p.firstName} {p.lastName}</span><Badge tone="soft">{p.position}</Badge></div></td>
-                    <td className="px-2 py-2 text-ink-muted text-xs">{sc.shortName}</td>
-                    <td className="px-2 py-2 text-center font-bold">{p.overall}</td>
-                    <td className="px-2 py-2 text-right">{formatMoney(askPrice)}</td>
-                    <td className="px-2 py-2 text-right">
-                      <Button variant="primary" disabled={askPrice > save.finances.transferBudget} onClick={() => updateActive(s => {
-                        const bid = Math.round(askPrice * 0.92);
-                        const r = placeBid(s, p.id, club.id, bid, Math.round(p.wage * 1.1), 3, new Rng(`${s.id}:bid:${p.id}`));
-                        setMsg(r.message);
-                      })}>Offri 92%</Button>
-                      <Button className="ml-1" variant="subtle" disabled={askPrice * 1.05 > save.finances.transferBudget} onClick={() => updateActive(s => {
-                        const r = placeBid(s, p.id, club.id, Math.round(askPrice * 1.05), Math.round(p.wage * 1.15), 4, new Rng(`${s.id}:bid2:${p.id}`));
-                        setMsg(r.message);
-                      })}>Offri 105%</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <GameTable
+            count={market.length}
+            head={<thead><tr className="text-xs uppercase text-ink-muted border-b border-line">
+              <th className="text-left px-2 py-2">Giocatore</th><th className="px-2 py-2">Club</th><th className="px-2 py-2">OVR</th>
+              <th className="text-right px-2 py-2">Chiede</th><th className="px-2 py-2" /></tr></thead>}
+            renderRow={(i) => {
+              const { player: p, club: sc, askPrice } = market[i];
+              return (
+                <>
+                  <td className="px-2 py-2"><div className="flex items-center gap-2"><Avatar seed={p.id} label={p.firstName[0] + p.lastName[0]} size={22} /><span>{p.firstName} {p.lastName}</span><Badge tone="soft">{p.position}</Badge></div></td>
+                  <td className="px-2 py-2 text-ink-muted text-xs">{sc.shortName}</td>
+                  <td className="px-2 py-2 text-center font-bold">{p.overall}</td>
+                  <td className="px-2 py-2 text-right">{formatMoney(askPrice)}</td>
+                  <td className="px-2 py-2 text-right">
+                    <Button variant="primary" disabled={askPrice > save.finances.transferBudget} onClick={() => updateActive(s => {
+                      const bid = Math.round(askPrice * 0.92);
+                      const r = placeBid(s, p.id, club.id, bid, Math.round(p.wage * 1.1), 3, new Rng(`${s.id}:bid:${p.id}`));
+                      setMsg(r.message);
+                    })}>Offri 92%</Button>
+                    <Button className="ml-1" variant="subtle" disabled={askPrice * 1.05 > save.finances.transferBudget} onClick={() => updateActive(s => {
+                      const r = placeBid(s, p.id, club.id, Math.round(askPrice * 1.05), Math.round(p.wage * 1.15), 4, new Rng(`${s.id}:bid2:${p.id}`));
+                      setMsg(r.message);
+                    })}>Offri 105%</Button>
+                  </td>
+                </>
+              );
+            }}
+          />
         )}
-      </Card>
+        </Card>
       {save.football!.transfers.length > 0 && (
         <Card title="Storico trasferimenti">
-          <ul className="text-sm space-y-1">
-            {save.football!.transfers.slice(0, 12).map(t => (
-              <li key={t.id} className="flex justify-between border-b border-line-soft py-1">
-                <span className="text-ink-muted">{t.from} → {t.to}{t.loan ? ' · prestito' : ''}</span>
-                <span>{formatMoney(t.fee)}</span>
+          <ul className="text-[13px] space-y-0.5">
+            {save.football!.transfers.slice(0, 4).map(t => (
+              <li key={t.id} className="flex justify-between gap-2 border-b border-line-soft py-1">
+                <span className="text-ink-muted truncate">{t.from} → {t.to}{t.loan ? ' · prestito' : ''}</span>
+                <span className="shrink-0">{formatMoney(t.fee)}</span>
               </li>
             ))}
           </ul>
@@ -1657,19 +1988,25 @@ function MercatoPlayerView({ save, updateActive }: { save: Save; updateActive: (
   const st = getPlayerCareer(save);
   const [msg, setMsg] = useState('');
   return (
-    <div className="space-y-4">
-      <Card title="Mercato" subtitle="Il tuo agente monitora le offerte">
+    <div className="space-y-3">
+      <PageHeader
+        kicker="Mercato"
+        title="Il mio mercato"
+        subtitle="Il tuo agente monitora le offerte. A fine stagione, se il contratto scade, arrivano decisioni di rinnovo."
+        stats={cp ? [
+          { label: 'Valore', value: formatMoney(cp.value), accent: 'brand' },
+          { label: 'Stipendio', value: formatMoney(cp.wage) },
+          { label: 'Contratto', value: cp.contractUntil, accent: cp.contractUntil - save.world.year <= 1 ? 'warn' : 'ok' },
+        ] : undefined}
+      />
+      <Card>
         {cp ? (
           <div className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <Stat label="Valore" value={formatMoney(cp.value)} accent="brand" />
-              <Stat label="Stipendio" value={formatMoney(cp.wage)} />
-              <Stat label="Contratto" value={cp.contractUntil} />
               <Stat label="Clausola" value={cp.releaseClause ? formatMoney(cp.releaseClause) : '—'} />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
               <Stat label="Happiness" value={Math.round(st.happiness)} accent={st.happiness >= 60 ? 'ok' : 'warn'} />
-              <Stat label="Media heat" value={Math.round(st.mediaHeat)} />
+              <Stat label="Media heat" value={Math.round(st.mediaHeat)} accent={st.mediaHeat >= 60 ? 'gold' : undefined} />
+              <Stat label="Scadenza" value={`${cp.contractUntil}`} />
             </div>
             {st.transferListed ? (
               <div className="flex flex-wrap gap-2 items-center">
@@ -1682,7 +2019,7 @@ function MercatoPlayerView({ save, updateActive }: { save: Save; updateActive: (
               </Button>
             )}
             {msg && <div className="text-xs text-accent">{msg}</div>}
-            <p className="text-sm text-ink-muted">A fine stagione, se il contratto è in scadenza, riceverai decisioni di rinnovo. I club IA possono offrirti un trasferimento via notifiche.</p>
+            <p className="text-sm text-ink-muted">I club IA possono offrirti un trasferimento via notifiche. Le cessioni outbound si risolvono con le decisioni.</p>
           </div>
         ) : <EmptyState title="Profilo giocatore non trovato" />}
       </Card>
@@ -1695,24 +2032,34 @@ function MercatoPlayerView({ save, updateActive }: { save: Save; updateActive: (
  *  ========================================================================= */
 function ScoutingSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const credits = getScoutCredits(save);
-  const youth = save.football!.youthPool.slice(0, 20);
-  const marketSample = save.football!.freeAgents.slice().sort((a, b) => b.overall - a.overall).slice(0, 15);
+  const youth = save.football!.youthPool.slice(0, 6);
+  const marketSample = save.football!.freeAgents.slice().sort((a, b) => b.overall - a.overall).slice(0, 6);
   const [msg, setMsg] = useState('');
   return (
-    <div className="space-y-4">
-      <Card title="Rete scouting" subtitle={`Crediti report: ${credits}`}
-        actions={<Button variant="subtle" onClick={() => updateActive(s => { const r = buyScoutPack(s); setMsg(r.message); })}>+3 report (150k)</Button>}
-      >
-        <p className="text-sm text-ink-muted mb-2">I giocatori non osservati mostrano solo stime. Spendi un credito per svelare OVR, POT e skills.</p>
-        {msg && <div className="text-xs text-accent mb-2">{msg}</div>}
-      </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Scouting"
+        title="Rete osservatori"
+        subtitle="I giocatori non osservati mostrano solo stime approssimative: spendi un credito per svelare OVR, POT e skills reali."
+        stats={[
+          { label: 'Crediti', value: credits, accent: credits > 0 ? 'ok' : 'warn' },
+          { label: 'Talenti primavera', value: youth.length },
+          { label: 'Free agent', value: marketSample.length },
+        ]}
+        actions={
+          <Button variant="subtle" onClick={() => updateActive(s => { const r = buyScoutPack(s); setMsg(r.message); })}>
+            +3 report (150k)
+          </Button>
+        }
+      />
+      {msg && <div className="text-xs text-accent">{msg}</div>}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title="Talenti primavera">
-          <ul className="space-y-2 text-sm">
+        <Card title="Talenti primavera" subtitle="Stime finché non li osservi" padded={false}>
+          <ul className="px-4 py-2">
             {youth.map(p => {
               const fog = fogPlayer(save, p);
               return (
-                <li key={p.id} className="flex items-center justify-between gap-2 border-b border-line-soft pb-2">
+                <li key={p.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 py-2.5">
                   <div className="flex items-center gap-2 min-w-0">
                     <Avatar seed={p.id} size={28} label={p.firstName[0] + p.lastName[0]} />
                     <div className="min-w-0">
@@ -1720,11 +2067,11 @@ function ScoutingSection({ save, updateActive }: { save: Save; updateActive: (m:
                       <div className="text-xs text-ink-muted">{p.position} · {ageAt(p.birthDate, save.world.date)}a</div>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <Badge tone={fog.revealed ? 'brand' : 'soft'}>OVR {fog.overall}</Badge>
-                    <div className="text-xs text-ink-muted mt-1">POT {fog.potential}</div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Badge tone={fog.revealed ? 'brand' : 'soft'}>{fog.revealed ? 'OVR' : '~OVR'} {fog.overall}</Badge>
+                    <span className="text-xs text-ink-muted">POT {fog.potential}</span>
                     {!fog.revealed && (
-                      <Button className="mt-1" variant="ghost" disabled={credits <= 0} onClick={() => updateActive(s => {
+                      <Button className="px-2 py-1" variant="ghost" disabled={credits <= 0} onClick={() => updateActive(s => {
                         const r = scoutPlayer(s, p.id); setMsg(r.message);
                       })}>Osserva</Button>
                     )}
@@ -1734,20 +2081,23 @@ function ScoutingSection({ save, updateActive }: { save: Save; updateActive: (m:
             })}
           </ul>
         </Card>
-        <Card title="Free agent da osservare">
-          <ul className="space-y-2 text-sm">
+        <Card title="Free agent da osservare" padded={false}>
+          <ul className="px-4 py-2">
             {marketSample.map(p => {
               const fog = fogPlayer(save, p);
               return (
-                <li key={p.id} className="flex items-center justify-between gap-2 border-b border-line-soft pb-2">
-                  <div>
-                    <div className="font-medium">{p.firstName} {p.lastName}</div>
-                    <div className="text-xs text-ink-muted">{p.position} · val. {String(fog.value)}</div>
+                <li key={p.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Avatar seed={p.id} size={28} label={p.firstName[0] + p.lastName[0]} />
+                    <div className="min-w-0">
+                      <div className="font-medium truncate">{p.firstName} {p.lastName}</div>
+                      <div className="text-xs text-ink-muted">{p.position} · val. {String(fog.value)}</div>
+                    </div>
                   </div>
-                  <div className="text-right">
+                  <div className="flex items-center gap-2 shrink-0">
                     <Badge tone={fog.revealed ? 'ok' : 'soft'}>{fog.revealed ? `OVR ${fog.overall}` : `~${fog.overall}`}</Badge>
                     {!isScouted(save, p.id) && (
-                      <Button className="mt-1" variant="ghost" disabled={credits <= 0} onClick={() => updateActive(s => {
+                      <Button className="px-2 py-1" variant="ghost" disabled={credits <= 0} onClick={() => updateActive(s => {
                         setMsg(scoutPlayer(s, p.id).message);
                       })}>Report</Button>
                     )}
@@ -1771,27 +2121,32 @@ function YouthSection({ save, updateActive }: { save: Save; updateActive: (m: (s
   const loans = getYouthLoans(save);
   const grade = academyGrade(save);
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Stat label="Voto academy" value={grade.grade} accent="brand" />
-        <Stat label="Score" value={grade.score} />
-        <Stat label="Primavera" value={save.football!.youthPool.length} />
-        <Stat label="In prestito" value={loans.length} />
-      </div>
-      <p className="text-xs text-ink-muted">{grade.note}</p>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Vivaio"
+        title="Settore giovanile"
+        subtitle="Promuovi in prima squadra o manda in prestito a maturare: le presenze fanno crescere l'OVR."
+        stats={[
+          { label: 'Voto academy', value: grade.grade, accent: 'brand' },
+          { label: 'Score', value: grade.score },
+          { label: 'Primavera', value: save.football!.youthPool.length },
+          { label: 'In prestito', value: loans.length },
+        ]}
+      />
+      <p className="text-xs text-ink-muted -mt-2">{grade.note}</p>
       {msg && <div className="text-xs text-accent">{msg}</div>}
-      <Card title="Settore giovanile" subtitle="Promuovi in prima squadra o manda in prestito a maturare">
-        <ul className="space-y-2 text-sm">
-          {save.football!.youthPool.slice(0, 25).map(p => (
-            <li key={p.id} className="flex items-center justify-between gap-3 border-b border-line-soft pb-2">
-              <div className="flex items-center gap-2 min-w-0">
+      <Card padded={false}>
+        <ul>
+          {save.football!.youthPool.slice(0, 5).map(p => (
+            <li key={p.id} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40 transition-colors">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <Avatar seed={p.id} label={p.firstName[0] + p.lastName[0]} size={28} />
                 <div className="min-w-0">
                   <div className="font-medium truncate">{p.firstName} {p.lastName}</div>
                   <div className="text-xs text-ink-muted">{p.position} · {ageAt(p.birthDate, save.world.date)}a · OVR {p.overall} · POT {p.potential}</div>
                 </div>
               </div>
-              <div className="flex gap-1 shrink-0">
+              <div className="flex gap-1.5 shrink-0">
                 <Button variant="subtle" onClick={() => updateActive(s => {
                   setMsg(loanYouth(s, p.id, new Rng(`${s.id}:loan:${p.id}`)).message);
                 })}>Prestito</Button>
@@ -1801,14 +2156,17 @@ function YouthSection({ save, updateActive }: { save: Save; updateActive: (m: (s
               </div>
             </li>
           ))}
-          {save.football!.youthPool.length === 0 && <EmptyState title="Primavera vuota" hint="I talenti arrivano a fine stagione." />}
+          {save.football!.youthPool.length > 8 && (
+            <li className="px-4 py-2 text-xs text-ink-dim">…e altri {save.football!.youthPool.length - 5} talenti in primavera.</li>
+          )}
+          {save.football!.youthPool.length === 0 && <EmptyState title="Primavera vuota" hint="I talenti stagionali arrivano a fine stagione." />}
         </ul>
       </Card>
       {loans.length > 0 && (
-        <Card title="Prestiti attivi">
-          <ul className="space-y-2 text-sm">
+        <Card title="Prestiti attivi" padded={false}>
+          <ul>
             {loans.map(l => (
-              <li key={l.playerId} className="flex items-center justify-between border-b border-line-soft pb-2">
+              <li key={l.playerId} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-2.5">
                 <div>
                   <div className="font-medium">{l.playerName}</div>
                   <div className="text-xs text-ink-muted">{l.hostClubName} · {l.apps} pres · {l.goals} gol · +{l.ovrGain} OVR · {l.weeksLeft} sett</div>
@@ -1841,38 +2199,57 @@ function StaffSection({ save, updateActive }: { save: Save; updateActive?: (m: (
     const team = useTeam(save)!;
     const cands = getStaffCandidates(save) as F1StaffMember[];
     return (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title={`Staff · ${team.name}`} subtitle="Organico tecnico">
-          <ul className="space-y-2 text-sm">
-            {team.staff.map(s => (
-              <li key={s.id} className="flex items-center justify-between border-b border-line-soft pb-2">
-                <div>
-                  <div className="font-medium">{s.firstName} {s.lastName}</div>
-                  <div className="text-xs text-ink-muted">{f1RoleLabel(s.role)} · liv.{s.level}</div>
-                </div>
-                <Button variant="ghost" onClick={() => updateActive(sv => fireF1Staff(sv, s.id))}>Licenzia</Button>
-              </li>
-            ))}
-            {team.staff.length === 0 && <EmptyState title="Nessuno staff" />}
-          </ul>
-        </Card>
-        <Card title="Mercato staff" subtitle="Candidati disponibili"
-          actions={<Button variant="subtle" onClick={() => updateActive(s => { refreshStaffCandidates(s, new Rng(`${s.id}:stf`)); setMsg('Lista aggiornata'); })}>Refresh</Button>}
-        >
-          {msg && <div className="text-xs text-accent mb-2">{msg}</div>}
-          <ul className="space-y-2 text-sm">
-            {cands.map(c => (
-              <li key={c.id} className="flex items-center justify-between border-b border-line-soft pb-2">
-                <div>
-                  <div className="font-medium">{c.firstName} {c.lastName}</div>
-                  <div className="text-xs text-ink-muted">{f1RoleLabel(c.role)} · liv.{c.level} · {formatMoney(c.wage)}/a</div>
-                </div>
-                <Button onClick={() => updateActive(s => setMsg(hireF1Staff(s, c).message))}>Assumi</Button>
-              </li>
-            ))}
-            {cands.length === 0 && <EmptyState title="Nessun candidato" hint="Clicca Refresh per generare offerte." />}
-          </ul>
-        </Card>
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Scuderia"
+          title="Staff tecnico"
+          subtitle="Ingegneri e tecnici influenzano sviluppo e operatività nel weekend."
+          stats={[
+            { label: 'Organico', value: team.staff.length },
+            { label: 'Budget', value: `${team.budget}M`, accent: 'brand' },
+            { label: 'Candidati', value: cands.length },
+          ]}
+        />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card title={`Staff · ${team.name}`} subtitle="Organico tecnico" padded={false}>
+            <ul>
+              {team.staff.map(s => (
+                <li key={s.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar seed={s.id} label={s.firstName[0] + s.lastName[0]} size={28} />
+                    <div>
+                      <div className="font-medium">{s.firstName} {s.lastName}</div>
+                      <div className="text-xs text-ink-muted">{f1RoleLabel(s.role)} · liv.{s.level}</div>
+                    </div>
+                  </div>
+                  <Button variant="ghost" onClick={() => updateActive(sv => fireF1Staff(sv, s.id))}>Licenzia</Button>
+                </li>
+              ))}
+              {team.staff.length === 0 && <EmptyState title="Nessuno staff" hint="Assumi dal mercato qui accanto." />}
+            </ul>
+          </Card>
+          <Card title="Mercato staff" subtitle="Candidati disponibili"
+            actions={<Button variant="subtle" onClick={() => updateActive(s => { refreshStaffCandidates(s, new Rng(`${s.id}:stf`)); setMsg('Lista aggiornata'); })}>Refresh</Button>}
+            padded={false}
+          >
+            {msg && <div className="text-xs text-accent px-4 pt-3">{msg}</div>}
+            <ul className="px-0 py-2">
+              {cands.map(c => (
+                <li key={c.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar seed={c.id} label={c.firstName[0] + c.lastName[0]} size={28} />
+                    <div>
+                      <div className="font-medium">{c.firstName} {c.lastName}</div>
+                      <div className="text-xs text-ink-muted">{f1RoleLabel(c.role)} · liv.{c.level} · {formatMoney(c.wage)}/a</div>
+                    </div>
+                  </div>
+                  <Button onClick={() => updateActive(s => setMsg(hireF1Staff(s, c).message))}>Assumi</Button>
+                </li>
+              ))}
+              {cands.length === 0 && <EmptyState title="Nessun candidato" hint="Clicca Refresh per generare offerte." />}
+            </ul>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -1880,40 +2257,58 @@ function StaffSection({ save, updateActive }: { save: Save; updateActive?: (m: (
   if (!club || !updateActive) return null;
   const cands = getStaffCandidates(save) as FootStaffMember[];
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title={`Staff · ${club.name}`} subtitle={`${club.staff.length} membri`}>
-        <ul className="space-y-2 text-sm">
-          {club.staff.map(s => (
-            <li key={s.id} className="flex items-center justify-between border-b border-line-soft pb-2">
-              <div>
-                <div className="font-medium">{s.firstName} {s.lastName}</div>
-                <div className="text-xs text-ink-muted">{footRoleLabel(s.role)} · liv.{s.level} · fino {s.contractUntil}</div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-ink-muted text-xs">{formatMoney(s.wage)}/a</span>
-                <Button variant="ghost" onClick={() => updateActive(sv => setMsg(fireFootStaff(sv, s.id).message))}>Licenzia</Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card title="Mercato staff" subtitle="Assumi specialisti"
-        actions={<Button variant="subtle" onClick={() => updateActive(s => { refreshStaffCandidates(s, new Rng(`${s.id}:stf`)); setMsg('Lista aggiornata'); })}>Refresh</Button>}
-      >
-        {msg && <div className="text-xs text-accent mb-2">{msg}</div>}
-        <ul className="space-y-2 text-sm">
-          {cands.map(c => (
-            <li key={c.id} className="flex items-center justify-between border-b border-line-soft pb-2">
-              <div>
-                <div className="font-medium">{c.firstName} {c.lastName}</div>
-                <div className="text-xs text-ink-muted">{footRoleLabel(c.role)} · liv.{c.level} · {formatMoney(c.wage)}/a</div>
-              </div>
-              <Button onClick={() => updateActive(s => setMsg(hireFootStaff(s, c).message))}>Assumi</Button>
-            </li>
-          ))}
-          {cands.length === 0 && <EmptyState title="Nessun candidato" hint="Clicca Refresh." />}
-        </ul>
-      </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Club"
+        title="Staff"
+        subtitle="Lo staff tecnico influisce su allenamento, recupero e sviluppo dei giocatori."
+        stats={[
+          { label: 'Organico', value: club.staff.length },
+          { label: 'Candidati', value: cands.length },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title={`Staff · ${club.name}`} subtitle={`${club.staff.length} membri`} padded={false}>
+          <ul>
+            {club.staff.map(s => (
+              <li key={s.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+                <div className="flex items-center gap-2.5">
+                  <Avatar seed={s.id} label={s.firstName[0] + s.lastName[0]} size={28} />
+                  <div>
+                    <div className="font-medium">{s.firstName} {s.lastName}</div>
+                    <div className="text-xs text-ink-muted">{footRoleLabel(s.role)} · liv.{s.level} · fino {s.contractUntil}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-ink-muted text-xs tabular-nums">{formatMoney(s.wage)}/a</span>
+                  <Button variant="ghost" onClick={() => updateActive(sv => setMsg(fireFootStaff(sv, s.id).message))}>Licenzia</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card title="Mercato staff" subtitle="Assumi specialisti"
+          actions={<Button variant="subtle" onClick={() => updateActive(s => { refreshStaffCandidates(s, new Rng(`${s.id}:stf`)); setMsg('Lista aggiornata'); })}>Refresh</Button>}
+          padded={false}
+        >
+          {msg && <div className="text-xs text-accent px-4 pt-3">{msg}</div>}
+          <ul className="py-2">
+            {cands.map(c => (
+              <li key={c.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+                <div className="flex items-center gap-2.5">
+                  <Avatar seed={c.id} label={c.firstName[0] + c.lastName[0]} size={28} />
+                  <div>
+                    <div className="font-medium">{c.firstName} {c.lastName}</div>
+                    <div className="text-xs text-ink-muted">{footRoleLabel(c.role)} · liv.{c.level} · {formatMoney(c.wage)}/a</div>
+                  </div>
+                </div>
+                <Button onClick={() => updateActive(s => setMsg(hireFootStaff(s, c).message))}>Assumi</Button>
+              </li>
+            ))}
+            {cands.length === 0 && <EmptyState title="Nessun candidato" hint="Clicca Refresh." />}
+          </ul>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -1926,76 +2321,189 @@ function StandingsSection({ save }: { save: Save }) {
   if (save.sport === 'football') {
     const league = save.football!.competitions.find(c => c.kind === 'league' && c.clubs.includes(save.clubId!)) ?? save.football!.competitions.find(c => c.kind === 'league')!;
     const standings = currentStandings(save, league.id);
+    const club = save.clubId ? save.football!.clubs.find(c => c.id === save.clubId) : undefined;
+    const ourPos = standings.findIndex(s => s.clubId === save.clubId) + 1;
     return (
-      <Card title={`Classifica · ${league.name}`} subtitle={`${standings.length} squadre`}>
-        <table className="min-w-full text-sm">
-          <thead><tr className="text-xs uppercase text-ink-muted border-b border-line"><th className="text-left font-medium px-2 py-2">#</th><th className="text-left px-2 py-2">Squadra</th><th className="px-2 py-2">G</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF</th><th className="px-2 py-2">GS</th><th className="px-2 py-2 text-ink font-bold">Pt</th></tr></thead>
-          <tbody>
-            {standings.map((s, i) => {
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Campionato"
+          title={league.name}
+          subtitle={`${standings.length} squadre · giornate in corso`}
+          stats={club && ourPos > 0 ? [
+            { label: 'Posizione', value: `${ourPos}°`, accent: ourPos <= 4 ? 'ok' : ourPos <= standings.length - 3 ? 'warn' : 'bad' },
+            { label: 'Punti', value: standings[ourPos - 1].pts, accent: 'brand' },
+            { label: 'GF', value: standings[ourPos - 1].gf },
+            { label: 'GS', value: standings[ourPos - 1].ga },
+          ] : undefined}
+        />
+        <Card padded={false}>
+          <GameTable
+            count={standings.length}
+            head={(
+              <thead>
+                <tr>
+                  <th className="w-12">#</th>
+                  <th>Squadra</th>
+                  <th className="tbl-center">G</th>
+                  <th className="tbl-center">V</th>
+                  <th className="tbl-center">N</th>
+                  <th className="tbl-center">P</th>
+                  <th className="tbl-center">GF</th>
+                  <th className="tbl-center">GS</th>
+                  <th className="tbl-num text-ink">Pt</th>
+                </tr>
+              </thead>
+            )}
+            renderRow={(i) => {
+              const s = standings[i];
               const c = save.football!.clubs.find(cl => cl.id === s.clubId)!;
               const mine = s.clubId === save.clubId;
-              return <tr key={s.clubId} className={`border-b border-line-soft ${mine ? 'bg-accent/10' : ''}`}>
-                <td className="px-2 py-2 text-ink-muted">{i + 1}</td>
-                <td className="px-2 py-2"><div className="flex items-center gap-2"><Avatar kind="club" seed={c.id} label={c.shortName} size={22} ring={c.color} /><span className={mine ? 'font-semibold' : ''}>{c.name}</span></div></td>
-                <td className="px-2 py-2 text-center">{s.played}</td><td className="px-2 py-2 text-center">{s.won}</td><td className="px-2 py-2 text-center">{s.drawn}</td><td className="px-2 py-2 text-center">{s.lost}</td><td className="px-2 py-2 text-center">{s.gf}</td><td className="px-2 py-2 text-center">{s.ga}</td><td className="px-2 py-2 text-center font-bold">{s.pts}</td>
-              </tr>;
-            })}
-          </tbody>
-        </table>
-      </Card>
-    );
-  }
-  if (save.sport === 'f1') {
-    return (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title="Campionato piloti">
-          <ol className="space-y-1 text-sm">
-            {championshipDriverStandings(save).map((s, i) => (
-              <li key={s.driver.id} className={`flex items-center gap-2 px-2 py-1.5 rounded ${s.driver.id === save.controlledAthleteId ? 'bg-accent/15' : ''}`}>
-                <span className="w-5 text-ink-muted">{i + 1}</span>
-                <Avatar kind="person" seed={s.driver.id} label={s.driver.firstName[0] + s.driver.lastName[0]} size={22} />
-                <span className="flex-1 truncate">{s.driver.firstName} {s.driver.lastName}</span>
-                <span className="text-ink">{s.points}</span>
-              </li>
-            ))}
-          </ol>
-        </Card>
-        <Card title="Campionato costruttori">
-          <ol className="space-y-1 text-sm">
-            {championshipConstructorStandings(save).map((s, i) => (
-              <li key={s.team.id} className="flex items-center gap-2 px-2 py-1.5">
-                <span className="w-5 text-ink-muted">{i + 1}</span>
-                <Avatar kind="team" seed={s.team.id} label={s.team.shortName} size={30} ring={s.team.color} src={s.team.logo_url} />
-                <span className="flex-1 truncate">{s.team.name}</span>
-                <span className="text-ink">{s.points}</span>
-              </li>
-            ))}
-          </ol>
+              const pos = i + 1;
+              return (
+                <>
+                  <td className="pl-4">
+                    <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-[13px] font-black tabular-nums ${pos === 1 ? 'bg-gold/15 text-gold' : mine ? 'bg-accent/15 text-accent' : 'text-ink-dim'}`}>
+                      {pos}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <Avatar kind="club" seed={c.id} label={c.shortName} size={24} ring={c.color} src={clubLogoSrc(c.name)} />
+                      <span className={mine ? 'font-bold' : ''}>{c.name}</span>
+                    </div>
+                  </td>
+                  <td className="tbl-center text-ink-muted">{s.played}</td>
+                  <td className="tbl-center text-ink-muted">{s.won}</td>
+                  <td className="tbl-center text-ink-muted">{s.drawn}</td>
+                  <td className="tbl-center text-ink-muted">{s.lost}</td>
+                  <td className="tbl-center text-ink-muted">{s.gf}</td>
+                  <td className="tbl-center text-ink-muted">{s.ga}</td>
+                  <td className="tbl-num font-black">{s.pts}</td>
+                </>
+              );
+            }}
+          />
         </Card>
       </div>
     );
   }
-  // tennis
-  return (
-    <Card title="Ranking ATP" subtitle="Aggiornato live a ogni round dei tornei">
-      {me && (
-        <div className="flex flex-wrap gap-2 mb-2 text-xs text-ink-muted">
-          <span>{me.firstName} {me.lastName} · #{me.ranking} · {me.rankingPoints} pt</span>
-          <span>· difendi <span className="text-amber-300 font-semibold">{totalPointsToDefend(me)} pt</span></span>
-          <span>· race {me.racePoints} pt</span>
+  if (save.sport === 'f1') {
+    const drivers = championshipDriverStandings(save);
+    const constructors = championshipConstructorStandings(save);
+    const myTeam = useTeam(save);
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Mondiale"
+          title="Classifiche"
+          subtitle="Punti piloti e costruttori · ordinate live dopo ogni GP"
+        />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card title="Campionato piloti" subtitle="Punti piloti" padded={false}>
+            <GameList
+              items={drivers}
+              renderItem={(s, i) => {
+                const mine = s.driver.id === save.controlledAthleteId;
+                const team = save.f1!.teams.find(t => t.drivers.some(d => d.id === s.driver.id));
+                return (
+                  <div className={`timing-row ${mine ? 'bg-accent/15 ring-1 ring-accent/25' : 'hover:bg-white/5'}`}>
+                    <span className={`timing-pos ${i === 0 ? 'text-gold' : ''}`}>{i + 1}</span>
+                    <span className="w-1.5 h-5 rounded-sm shrink-0" style={{ background: team?.color ?? '#334155' }} />
+                    <Avatar kind="person" seed={s.driver.id} label={(s.driver.firstName?.[0] ?? '') + (s.driver.lastName?.[0] ?? '')} size={22} />
+                    <span className={`flex-1 truncate ${mine ? 'font-semibold text-slate-50' : 'text-slate-300'}`}>
+                      {s.driver.firstName[0]}. {s.driver.lastName}
+                      {mine && <Badge tone="brand" className="ml-1.5">Tu</Badge>}
+                    </span>
+                    {s.driver.seasonStats.wins > 0 && <Badge tone="gold">{s.driver.seasonStats.wins}W</Badge>}
+                    <span className="w-12 text-right font-black tabular-nums">{s.points}</span>
+                  </div>
+                );
+              }}
+            />
+          </Card>
+          <Card title="Campionato costruttori" padded={false}>
+            <GameList
+              items={constructors}
+              renderItem={(s, i) => {
+                const mine = myTeam?.id === s.team.id;
+                return (
+                  <div className={`timing-row ${mine ? 'bg-accent/15 ring-1 ring-accent/25' : 'hover:bg-white/5'}`}>
+                    <span className={`timing-pos ${i === 0 ? 'text-gold' : ''}`}>{i + 1}</span>
+                    <span className="w-1.5 h-5 rounded-sm shrink-0" style={{ background: s.team.color ?? '#334155' }} />
+                    <span className={s.team.logoOnLight ? 'shrink-0 rounded-md bg-slate-100/95 px-1 py-0.5' : 'shrink-0'}><Avatar kind="team" seed={s.team.id} label={s.team.shortName} size={26} ring={s.team.color} src={s.team.logo_url ?? f1LogoSrc(s.team.shortName)} /></span>
+                    <span className={`flex-1 truncate ${mine ? 'font-semibold text-slate-50' : 'text-slate-300'}`}>
+                      {s.team.name}
+                      {mine && <Badge tone="brand" className="ml-1.5">Tu</Badge>}
+                    </span>
+                    <span className="w-12 text-right font-black tabular-nums">{s.points}</span>
+                  </div>
+                );
+              }}
+            />
+          </Card>
         </div>
-      )}
-      <ol className="space-y-1 text-sm">
-        {save.tennis!.players.slice(0, 50).map((p, i) => (
-          <li key={p.id} className={`flex items-center gap-2 px-2 py-1.5 rounded ${p.id === save.controlledAthleteId || p.id === save.coachCareerId ? 'bg-accent/10' : ''}`}>
-            <span className="w-8 text-ink-muted">#{i + 1}</span>
-            <Avatar kind="person" seed={p.id} label={p.firstName[0] + p.lastName[0]} size={22} />
-            <span className="flex-1 truncate">{p.firstName} {p.lastName}</span>
-            <span className="w-12 text-ink">{p.rankingPoints}</span>
-          </li>
-        ))}
-      </ol>
-    </Card>
+      </div>
+    );
+  }
+  // tennis
+  const ranking = save.tennis!.players.slice().sort((a, b) => a.ranking - b.ranking);
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Circuito"
+        title="Ranking ATP"
+        subtitle="Aggiornato live a ogni round dei tornei simulati. I punti difesi scadono a 52 settimane."
+        stats={me ? [
+          { label: 'Posizione', value: `#${me.ranking}`, accent: 'gold' },
+          { label: 'Punti', value: me.rankingPoints, accent: 'brand' },
+          { label: 'Da difendere', value: totalPointsToDefend(me), accent: 'warn' },
+          { label: 'Race', value: me.racePoints },
+        ] : undefined}
+      />
+      <Card padded={false}>
+        <GameTable
+          count={ranking.length}
+          head={(
+            <thead>
+              <tr>
+                <th className="w-14">#</th>
+                <th>Giocatore</th>
+                <th className="tbl-center">Punti</th>
+                <th className="tbl-center">Race</th>
+                <th className="tbl-center">Titoli</th>
+                <th className="tbl-center">Slam</th>
+              </tr>
+            </thead>
+          )}
+          renderRow={(i) => {
+            const p = ranking[i];
+            const mine = p.id === me?.id;
+            return (
+              <>
+                <td className="pl-4">
+                  <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-[13px] font-black tabular-nums ${p.ranking === 1 ? 'bg-gold/15 text-gold' : mine ? 'bg-accent/15 text-accent' : 'text-ink-dim'}`}>
+                    {p.ranking}
+                  </span>
+                </td>
+                <td>
+                  <div className="flex items-center gap-2">
+                    <Avatar kind="person" seed={p.id} label={p.firstName[0] + p.lastName[0]} size={24} />
+                    <div className="min-w-0">
+                      <div className={`truncate ${mine ? 'font-bold' : ''}`}>{p.firstName} {p.lastName}</div>
+                      <div className="text-[12px] text-ink-dim">{countryName(p.nationality)} · {p.style === 'aggressive_baseline' ? 'Aggressivo' : p.style === 'defensive' ? 'Difensivo' : p.style === 'serve_volley' ? 'Serve & Volley' : p.style === 'allround' ? 'Completo' : p.style === 'big_server' ? 'Servitore' : p.style === 'counterpuncher' ? 'Counterpuncher' : p.style}</div>
+                    </div>
+                  </div>
+                </td>
+                <td className="tbl-center font-black">{p.rankingPoints}</td>
+                <td className="tbl-center text-ink-muted">{p.racePoints}</td>
+                <td className="tbl-center text-ink-muted">{p.titles}</td>
+                <td className="tbl-center text-ink-muted">{p.slams}</td>
+              </>
+            );
+          }}
+        />
+      </Card>
+    </div>
   );
 }
 
@@ -2005,23 +2513,56 @@ function StandingsSection({ save }: { save: Save }) {
 function FixturesSection({ save }: { save: Save }) {
   if (save.sport === 'football') {
     const mine = save.football!.clubs.find(c => c.id === save.clubId);
-    const all = save.football!.competitions.flatMap(c => c.schedule).filter(m => m.played && (mine ? (m.homeId === mine.id || m.awayId === mine.id) : true)).sort((a, b) => (a.date < b.date ? 1 : -1));
+    const all = save.football!.competitions.flatMap(c => c.schedule.map(m => ({ m, comp: c })))
+      .filter(x => x.m.played && (mine ? (x.m.homeId === mine.id || x.m.awayId === mine.id) : true))
+      .sort((a, b) => (a.m.date < b.m.date ? 1 : -1))
+      .slice(0, 60);
+    const byComp = new Map<string, { comp: typeof all[number]['comp']; rows: typeof all }>();
+    for (const row of all) {
+      if (!byComp.has(row.comp.id)) byComp.set(row.comp.id, { comp: row.comp, rows: [] });
+      byComp.get(row.comp.id)!.rows.push(row);
+    }
     return (
-      <Card title="Ultimi risultati">
-        <ul className="space-y-1 text-sm">
-          {all.slice(0, 60).map(m => {
-            const h = save.football!.clubs.find(c => c.id === m.homeId)!;
-            const a = save.football!.clubs.find(c => c.id === m.awayId)!;
-            const comp = save.football!.competitions.find(c => c.id === m.competition);
-            const cup = comp?.kind === 'cup';
-            return <li key={m.id} className="flex items-center justify-between gap-3 py-1.5 border-b border-line-soft">
-              <span className="text-ink-muted text-xs w-16 shrink-0">{dateLabel(m.date)}</span>
-              <div className="flex items-center gap-2 flex-1 min-w-0"><span className="flex-1 text-right truncate">{h.name}</span><span className="px-2 py-0.5 rounded bg-bg-elevated font-mono whitespace-nowrap">{cup ? formatCupScore(m) : `${m.homeGoals}-${m.awayGoals}`}</span><span className="flex-1 truncate">{a.name}</span></div>
-              <Badge tone={cup ? 'brand' : 'soft'}>{comp?.name ?? m.round}</Badge>
-            </li>;
-          })}
-        </ul>
-      </Card>
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Risultati"
+          title={mine ? `Il cammino · ${mine.shortName}` : 'Ultimi risultati'}
+          subtitle="Tutte le competizioni · ultime 60 partite"
+        />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {[...byComp.values()].map(({ comp, rows }) => (
+            <Card
+              key={comp.id}
+              kicker={comp.kind === 'cup' ? 'Coppa' : 'Campionato'}
+              title={comp.name}
+              subtitle={`${rows.length} partite${rows.length > 8 ? ' · ultime 8' : ''}`}
+              padded={false}
+            >
+              <ol>
+                {rows.slice(0, 8).map(({ m }) => {
+                  const h = save.football!.clubs.find(c => c.id === m.homeId)!;
+                  const a = save.football!.clubs.find(c => c.id === m.awayId)!;
+                  const cup = comp.kind === 'cup';
+                  const w = mine ? (m.homeId === mine.id ? (m.homeGoals! > m.awayGoals! ? 'W' : m.homeGoals! < m.awayGoals! ? 'L' : 'D') : (m.awayGoals! > m.homeGoals! ? 'W' : m.awayGoals! < m.homeGoals! ? 'L' : 'D')) : undefined;
+                  return (
+                    <li key={m.id} className="flex items-center gap-3 px-4 py-2 border-b border-line-soft last:border-0 hover:bg-bg-elevated/40 transition-colors">
+                      <span className="w-[4.2rem] shrink-0 text-[13px] tabular-nums text-ink-dim">{dateLabel(m.date)}</span>
+                      <div className="flex items-center gap-2 flex-1 min-w-0 text-sm">
+                        <span className="flex-1 text-right truncate text-slate-300">{h.name}</span>
+                        <span className="px-2 py-0.5 rounded-md bg-bg-elevated border border-line-soft font-mono text-xs font-bold whitespace-nowrap text-slate-100">
+                          {cup ? formatCupScore(m) : `${m.homeGoals}-${m.awayGoals}`}
+                        </span>
+                        <span className="flex-1 truncate text-slate-300">{a.name}</span>
+                      </div>
+                      {w && <span className={`form-chip ${w === 'W' ? 'form-w' : w === 'L' ? 'form-l' : 'form-d'}`}>{w}</span>}
+                    </li>
+                  );
+                })}
+              </ol>
+            </Card>
+          ))}
+        </div>
+      </div>
     );
   }
   if (save.sport === 'f1') {
@@ -2085,48 +2626,67 @@ function CupsSection({
   const mine = runs.filter(r => r.status !== 'not_entered');
   const other = runs.filter(r => r.status === 'not_entered');
   return (
-    <div className="space-y-4">
-      <Card title="I tuoi cammini" subtitle={`${mine.length} coppe`}>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Competizioni"
+        title="Coppe"
+        subtitle="Coppa nazionale e cammini continentali: ogni turno si risolve con la simulazione."
+        stats={[
+          { label: 'In corso', value: mine.length, accent: 'brand' },
+          { label: 'Da sorteggiare', value: other.length },
+        ]}
+      />
+      <Card title="I tuoi cammini" subtitle={`${mine.length} coppe`} padded={false}>
         {mine.length === 0 ? (
           <EmptyState title="Nessuna coppa in corso" hint="Avanza il tempo: le coppe nazionali vengono generate e CL/EL dipendono dal piazzamento." />
-        ) : mine.map(r => (
-          <div key={r.competitionId} className="mb-5 last:mb-0">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div>
-                <div className="font-semibold">{r.name}</div>
-                <div className="text-xs text-ink-muted">{r.cupType === 'continental' ? 'Continentale' : 'Nazionale'} · {r.currentRound ?? '—'}</div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2">
+            {mine.map(r => (
+              <div key={r.competitionId} className="px-4 py-2 border-b border-line-soft lg:border-r lg:last:border-r-0">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div>
+                    <div className="font-semibold">{r.name}</div>
+                    <div className="text-xs text-ink-muted">{r.cupType === 'continental' ? 'Continentale' : 'Nazionale'} · {r.currentRound ?? '—'}</div>
+                  </div>
+                  <Badge tone={cupStatusTone(r.status)}>{statusLabel(r.status)}</Badge>
+                </div>
+                {r.nextMatch && (
+                  <div className="text-xs text-ink-muted mb-2">
+                    Prossima: {r.nextMatch.round} · {r.nextMatch.home ? 'Casa' : 'Trasferta'} vs {r.nextMatch.opponentName} · {dateLabel(r.nextMatch.date)}
+                    <Button variant="subtle" className="ml-2" onClick={() => setTab('matchday')}>Match Day</Button>
+                  </div>
+                )}
+                <ol className="space-y-1 text-sm">
+                  {r.ties.slice(-3).map(t => (
+                    <li key={t.matchId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5">
+                      <span className="text-xs text-ink-muted w-24 shrink-0">{t.round}</span>
+                      <span className="flex-1 truncate">{t.home ? 'vs' : '@'} {t.opponentName}</span>
+                      <span className="font-mono text-xs">{t.played ? t.score : dateLabel(t.date)}</span>
+                      {t.played && <Badge tone={t.won ? 'ok' : 'bad'}>{t.won ? 'Passa' : 'Out'}</Badge>}
+                    </li>
+                  ))}
+                  {r.ties.length > 3 && (
+                    <li className="py-1.5 text-xs text-ink-dim">…e {r.ties.length - 3} turni precedenti.</li>
+                  )}
+                </ol>
               </div>
-              <Badge tone={cupStatusTone(r.status)}>{statusLabel(r.status)}</Badge>
-            </div>
-            {r.nextMatch && (
-              <div className="text-xs text-ink-muted mb-2">
-                Prossima: {r.nextMatch.round} · {r.nextMatch.home ? 'Casa' : 'Trasferta'} vs {r.nextMatch.opponentName} · {dateLabel(r.nextMatch.date)}
-                <Button variant="subtle" className="ml-2" onClick={() => setTab('matchday')}>Match Day</Button>
-              </div>
-            )}
-            <ol className="space-y-1 text-sm">
-              {r.ties.map(t => (
-                <li key={t.matchId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5">
-                  <span className="text-xs text-ink-muted w-24 shrink-0">{t.round}</span>
-                  <span className="flex-1 truncate">{t.home ? 'vs' : '@'} {t.opponentName}</span>
-                  <span className="font-mono text-xs">{t.played ? t.score : dateLabel(t.date)}</span>
-                  {t.played && <Badge tone={t.won ? 'ok' : 'bad'}>{t.won ? 'Passa' : 'Out'}</Badge>}
-                </li>
-              ))}
-            </ol>
+            ))}
           </div>
-        ))}
+        )}
       </Card>
       {other.length > 0 && (
         <Card title="Altre coppe" subtitle="Non iscritti">
-          <ul className="space-y-1 text-sm">
-            {other.map(r => (
-              <li key={r.competitionId} className="flex items-center justify-between border-b border-line-soft py-1.5">
-                <span>{r.name}</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 px-4 py-2 text-sm">
+            {other.slice(0, 4).map(r => (
+              <div key={r.competitionId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5 min-w-0">
+                <span className="truncate">{r.name}</span>
                 <Badge tone="soft">{statusLabel(r.status)}</Badge>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
+          {other.length > 4 && (
+            <div className="px-4 pb-2 text-xs text-ink-dim">…e altre {other.length - 4} coppe non iscritte.</div>
+          )}
         </Card>
       )}
     </div>
@@ -2148,30 +2708,54 @@ function FinancesSection({ save }: { save: Save }) {
       return { label: `${i + 1}`, v: Math.round(b / 1_000_000 * 10) / 10 };
     });
   })();
+  const netMonthly = save.finances.projectedMonthlyIncome - save.finances.projectedMonthlyExpense;
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Stato finanziario">
-        <div className="grid grid-cols-2 gap-2">
-          <Stat label="Saldo" value={formatMoney(save.finances.balance)} accent="brand" />
-          <Stat label="Budget trasferimenti" value={formatMoney(save.finances.transferBudget)} accent="ok" />
-          <Stat label="Budget stipendi" value={formatMoney(save.finances.wageBudget)} />
-          <Stat label="Spese/mese" value={formatMoney(save.finances.projectedMonthlyExpense)} accent="bad" />
-          <Stat label="Entrate/mese" value={formatMoney(save.finances.projectedMonthlyIncome)} accent="ok" />
-          <Stat label="Saldo mese" value={formatMoney(save.finances.projectedMonthlyIncome - save.finances.projectedMonthlyExpense)} accent={(save.finances.projectedMonthlyIncome - save.finances.projectedMonthlyExpense) >= 0 ? 'ok' : 'bad'} />
-        </div>
-      </Card>
-      <Card title="Saldo (M€) — ultimi movimenti">
-        <SparkLine data={balanceRun} color="#f2c14e" height={150} />
-      </Card>
-      <Card title="Flussi per movimento" className="lg:col-span-1">
-        <SimpleBar data={ledgerChart} color="#34d399" height={150} />
-      </Card>
-      <Card title="Movimenti recenti">
-        {save.finances.ledger.length === 0 ? <EmptyState title="Nessun movimento. Avanza il tempo per stipendi e sponsor." /> :
-          <ul className="space-y-1 text-sm">
-            {save.finances.ledger.slice(-16).reverse().map(e => <li key={e.id} className="flex items-center justify-between border-b border-line-soft py-1.5"><span className="text-ink-muted truncate mr-2">{e.label}</span><span className={e.amount >= 0 ? 'text-ok' : 'text-bad'}>{formatMoney(e.amount)}</span></li>)}
-          </ul>}
-      </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Economia"
+        title="Finanze"
+        subtitle="Saldo, budget e flussi mensili: gli stipendi escono, sponsor e matchday entrano."
+        stats={[
+          { label: 'Saldo', value: formatMoney(save.finances.balance), accent: save.finances.balance >= 0 ? 'brand' : 'bad' },
+          { label: 'Budget mercato', value: formatMoney(save.finances.transferBudget), accent: 'ok' },
+          { label: 'Netto/mese', value: formatMoney(netMonthly), accent: netMonthly >= 0 ? 'ok' : 'bad' },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Stato finanziario">
+          <div className="grid grid-cols-2 gap-2">
+            <Stat label="Budget trasferimenti" value={formatMoney(save.finances.transferBudget)} accent="ok" />
+            <Stat label="Budget stipendi" value={formatMoney(save.finances.wageBudget)} />
+            <Stat label="Spese/mese" value={formatMoney(save.finances.projectedMonthlyExpense)} accent="bad" />
+            <Stat label="Entrate/mese" value={formatMoney(save.finances.projectedMonthlyIncome)} accent="ok" />
+          </div>
+        </Card>
+        <Card title="Saldo (M€) — ultimi movimenti">
+          <SparkLine data={balanceRun} color="#f2c14e" height={150} />
+        </Card>
+        <Card title="Flussi per movimento">
+          <SimpleBar data={ledgerChart} color="#34d399" height={150} />
+        </Card>
+        <Card title="Movimenti recenti" padded={false}>
+          {save.finances.ledger.length === 0 ? (
+            <EmptyState title="Nessun movimento" hint="Avanza il tempo per stipendi, sponsor e incassi da stadio." />
+          ) : (
+            <ul className="px-4 py-2 text-sm">
+              {save.finances.ledger.slice(-16).reverse().map(e => (
+                <li key={e.id} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 py-2">
+                  <div className="min-w-0">
+                    <div className="text-slate-200 truncate">{e.label}</div>
+                    <div className="text-[12px] text-ink-dim">{e.category}</div>
+                  </div>
+                  <span className={`font-bold tabular-nums shrink-0 ${e.amount >= 0 ? 'text-ok' : 'text-bad'}`}>
+                    {e.amount >= 0 ? '+' : ''}{formatMoney(e.amount)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }
@@ -2181,124 +2765,368 @@ function FinancesSection({ save }: { save: Save }) {
  *  ========================================================================= */
 function SponsorsSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const activeIds = new Set(save.sponsors.map(d => d.sponsorId));
+  const totalAnnual = save.sponsors.reduce((s, d) => s + d.annualValue, 0);
+  const signDeal = (sp: (typeof save.sponsorCatalog)[number]) => updateActive((s: Save) => {
+    if (s.sponsors.some(d => d.sponsorId === sp.id) || s.sponsors.length >= 4) return;
+    const role = s.sponsors.length === 0 ? 'title' : s.sponsors.length === 1 ? 'principal' : 'secondary';
+    signSponsorDeal(s, sp.id, role);
+  });
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Sponsor attivi" subtitle={`${save.sponsors.length} contratti`}>
-        {save.sponsors.length === 0 ? <EmptyState title="Nessuno sponsor attivo" hint="Scegli un'offerta dal marketplace." /> :
-          <ul className="space-y-3 text-sm">
-            {save.sponsors.map(d => {
-              const sp = save.sponsorCatalog.find(s => s.id === d.sponsorId);
-              const yearsLeft = d.durationYears - (save.world.season - d.startedSeason);
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Economia"
+        title="Sponsor"
+        subtitle="Fino a 4 contratti attivi con obiettivi stagionali e bonus. Gli incassi entrano nel flusso mensile."
+        stats={[
+          { label: 'Attivi', value: `${save.sponsors.length}/4`, accent: save.sponsors.length >= 3 ? 'ok' : 'brand' },
+          { label: 'Entrate/anno', value: formatMoney(totalAnnual), accent: 'ok' },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Sponsor attivi" subtitle={`${save.sponsors.length} contratti`}>
+          {save.sponsors.length === 0 ? <EmptyState title="Nessuno sponsor attivo" hint="Scegli un'offerta dal marketplace per aprire il primo contratto." /> :
+            <ul className="space-y-3 text-sm">
+              {save.sponsors.map(d => {
+                const sp = save.sponsorCatalog.find(s => s.id === d.sponsorId);
+                const yearsLeft = d.durationYears - (save.world.season - d.startedSeason);
+                return (
+                  <li key={d.id} className="border border-line-soft rounded-xl p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{sp?.name ?? d.sponsorId}</div>
+                        <div className="text-xs text-ink-muted capitalize">{d.role} · {sp?.sector} · {yearsLeft}a rimaste</div>
+                      </div>
+                      <span className="text-ok font-bold tabular-nums shrink-0">{formatMoney(d.annualValue)}/a</span>
+                    </div>
+                    {sp && (
+                      <div className="mt-2 space-y-1">
+                        <div className="text-[12px] uppercase tracking-wider text-ink-dim">Obiettivi bonus</div>
+                        {sp.bonusTargets.map((t, i) => (
+                          <div key={i} className="flex justify-between text-xs"><span>{t.label}</span><span className="text-ok tabular-nums">+{formatMoney(t.reward)}</span></div>
+                        ))}
+                        <ul className="text-xs text-ink-muted mt-1 list-disc pl-4">
+                          {sp.objectives.map((o, i) => <li key={i}>{o}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>}
+        </Card>
+        <Card title="Marketplace" subtitle="Firma fino a 4 sponsor">
+          <GameList
+            items={save.sponsorCatalog}
+            onActivate={(sp) => signDeal(sp)}
+            renderItem={(sp) => {
+              const signed = activeIds.has(sp.id);
               return (
-                <li key={d.id} className="border border-line-soft rounded-xl p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-medium">{sp?.name ?? d.sponsorId}</div>
-                      <div className="text-xs text-ink-muted capitalize">{d.role} · {sp?.sector} · {yearsLeft}a rimaste</div>
-                    </div>
-                    <span className="text-ok font-semibold">{formatMoney(d.annualValue)}/a</span>
+                <div className="flex items-center justify-between border-b border-line-soft pb-2 gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{sp.name}</div>
+                    <div className="text-xs text-ink-muted capitalize">{sp.sector} · {sp.durationYears} anni · bonus {sp.bonusTargets.length}</div>
                   </div>
-                  {sp && (
-                    <div className="mt-2 space-y-1">
-                      <div className="text-[10px] uppercase tracking-wider text-ink-dim">Obiettivi bonus</div>
-                      {sp.bonusTargets.map((t, i) => (
-                        <div key={i} className="flex justify-between text-xs"><span>{t.label}</span><span className="text-ok">+{formatMoney(t.reward)}</span></div>
-                      ))}
-                      <ul className="text-xs text-ink-muted mt-1 list-disc pl-4">
-                        {sp.objectives.map((o, i) => <li key={i}>{o}</li>)}
-                      </ul>
-                    </div>
-                  )}
-                </li>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-ink text-xs tabular-nums">{formatMoney(sp.baseValuePerYear)}/a</span>
+                    <Button disabled={signed || save.sponsors.length >= 4} onClick={() => signDeal(sp)}>{signed ? 'Attivo' : 'Firma'}</Button>
+                  </div>
+                </div>
               );
-            })}
-          </ul>}
-      </Card>
-      <Card title="Marketplace" subtitle="Firma fino a 4 sponsor">
-        <ul className="space-y-2 text-sm">
-          {save.sponsorCatalog.slice(0, 16).map(sp => {
-            const signed = activeIds.has(sp.id);
+            }}
+          />
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================================
+ *  CALENDAR — season timelines per sport
+ *  ========================================================================= */
+function CalendarSection({ save, setTab }: { save: Save; setTab?: (id: string) => void }) {
+  if (save.sport === 'football') {
+    const club = save.clubId ? save.football!.clubs.find(c => c.id === save.clubId) : undefined;
+    const all = save.football!.competitions.flatMap(c => c.schedule.map(m => ({ m, comp: c })))
+      .filter(x => x.m.homeId !== '__tbd');
+    const upcoming = all
+      .filter(x => !x.m.played && x.m.date >= save.world.date)
+      .sort((a, b) => (a.m.date < b.m.date ? -1 : 1))
+      .slice(0, 30);
+    const played = all
+      .filter(x => x.m.played)
+      .sort((a, b) => (a.m.date < b.m.date ? 1 : -1))
+      .slice(0, 12);
+    const next = upcoming[0];
+    const nextComp = save.football!.competitions.find(c => c.id === next?.m.competition);
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Stagione"
+          title="Calendario"
+          subtitle={next
+            ? `Prossimo impegno: ${dateLabel(next.m.date)} · ${nextComp?.name ?? next.m.competition}${club ? '' : ''}`
+            : 'Calendario concluso o in attesa di sorteggio.'}
+          stats={[
+            { label: 'Giocate', value: played.length, accent: 'brand' },
+            { label: 'In programma', value: upcoming.length },
+          ]}
+        />
+        {next && (
+          <Card flat className="match-week">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-ink-muted">
+                <span className="kickoff-dot" />
+                {dateLabel(next.m.date)} · {weekday(next.m.date)}
+              </div>
+              <FixtureRow save={save} match={next.m} clubId={club?.id} />
+              <div className="ml-auto flex gap-2">
+                {setTab && <Button variant="primary" onClick={() => setTab('matchday')}>▶ Match Day</Button>}
+              </div>
+            </div>
+          </Card>
+        )}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card title="Prossime giornate" subtitle={`${upcoming.length} partite`}>
+            {upcoming.length === 0 ? (
+              <EmptyState title="Nessuna partita programmata" hint="La stagione è conclusa o il calendario va rigenerato." />
+            ) : (
+              <ol className="space-y-0.5 text-sm">
+                {upcoming.map(({ m, comp }, i) => {
+                  const h = save.football!.clubs.find(c => c.id === m.homeId);
+                  const a = save.football!.clubs.find(c => c.id === m.awayId);
+                  const mine = club && (m.homeId === club.id || m.awayId === club.id);
+                  return (
+                    <li key={m.id} className={`flex items-center gap-3 px-2.5 py-2 rounded-lg ${i === 0 ? 'bg-accent/10 ring-1 ring-accent/25' : mine ? 'bg-accent/5' : 'hover:bg-bg-elevated/40'}`}>
+                      <span className="w-[4.2rem] shrink-0 text-[13px] font-bold tabular-nums text-ink-muted">{dateLabel(m.date)}</span>
+                      <span className="flex-1 min-w-0 truncate text-slate-300">
+                        {h?.shortName} <span className="text-ink-dim">vs</span> {a?.shortName}
+                        {mine && <Badge tone="brand" className="ml-2">Tu</Badge>}
+                      </span>
+                      <Badge tone={comp.kind === 'cup' ? 'brand' : 'soft'}>{comp.kind === 'cup' ? comp.name : m.round}</Badge>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </Card>
+          <Card title="Ultime disputate" subtitle={`${played.length} risultati`}>
+            {played.length === 0 ? (
+              <EmptyState title="Nessuna partita ancora" hint="Le ultime giornate appariranno qui." />
+            ) : (
+              <ol className="space-y-0.5 text-sm">
+                {played.map(({ m, comp }) => {
+                  const h = save.football!.clubs.find(c => c.id === m.homeId);
+                  const a = save.football!.clubs.find(c => c.id === m.awayId);
+                  const mine = club && (m.homeId === club.id || m.awayId === club.id);
+                  const w = mine ? (m.homeId === club!.id ? (m.homeGoals! > m.awayGoals! ? 'W' : m.homeGoals! < m.awayGoals! ? 'L' : 'D') : (m.awayGoals! > m.homeGoals! ? 'W' : m.awayGoals! < m.homeGoals! ? 'L' : 'D')) : undefined;
+                  return (
+                    <li key={m.id} className={`flex items-center gap-3 px-2.5 py-2 rounded-lg ${mine ? 'bg-accent/5' : 'hover:bg-bg-elevated/40'}`}>
+                      <span className="w-[4.2rem] shrink-0 text-[13px] tabular-nums text-ink-dim">{dateLabel(m.date)}</span>
+                      <span className="flex-1 min-w-0 truncate text-slate-300">
+                        {h?.shortName} <span className="font-mono text-slate-100">{m.homeGoals}-{m.awayGoals}</span> {a?.shortName}
+                      </span>
+                      {w && <span className={`form-chip ${w === 'W' ? 'form-w' : w === 'L' ? 'form-l' : 'form-d'}`}>{w}</span>}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </Card>
+        </div>
+      </div>
+    );
+  }
+  if (save.sport === 'f1') {
+    const nextDate = nextRaceDate(save);
+    const doneIds = new Set(save.f1!.results.map(r => r.circuitId));
+    const upcomingCount = save.f1!.calendar.filter(c => c.date >= save.world.date).length;
+    return (
+      <div className="h-full flex flex-col gap-4">
+        <PageHeader
+          kicker="Mondiale"
+          title="Calendario GP"
+          subtitle={`${save.f1!.calendar.length} round · ${upcomingCount} ancora da correre`}
+          stats={[
+            { label: 'Disputati', value: doneIds.size, accent: 'brand' },
+            { label: 'Restanti', value: upcomingCount },
+          ]}
+          actions={setTab ? <Button variant="subtle" onClick={() => setTab('tracks')}>Vedi tutte le piste</Button> : undefined}
+        />
+        <Card padded={false} className="flex-1 min-h-0 flex flex-col" bodyClassName="flex-1 min-h-0">
+          <GameList
+            className="h-full"
+            items={save.f1!.calendar}
+            renderItem={(c) => {
+              const cir = save.f1!.circuits.find(x => x.id === c.circuitId)!;
+              const done = doneIds.has(c.circuitId);
+              const isNext = c.date === nextDate;
+              const past = c.date < save.world.date;
+              return (
+                <div className={`flex items-center gap-3 px-4 py-2.5 border-b border-line-soft last:border-0 transition-colors ${isNext ? 'bg-accent/10' : 'hover:bg-bg-elevated/40'}`}>
+                  <span className="w-7 shrink-0 display text-lg font-black tabular-nums text-ink-dim text-center">R{c.round}</span>
+                  <span className={`tl-node shrink-0 ${done ? 'tl-node-done' : isNext ? 'tl-node-now' : past ? 'tl-node-done' : ''}`}>
+                    {done ? '✓' : isNext ? '▶' : ''}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className={`font-semibold truncate ${isNext ? 'text-accent' : 'text-slate-200'}`}>{officialGpName(cir)}</div>
+                    <div className="text-[13px] text-ink-dim truncate">
+                      {countryName(cir.country)} · {cir.laps} giri · {cir.lengthKm} km
+                    </div>
+                  </div>
+                  {c.sprint && <Badge tone="warn">Sprint</Badge>}
+                  <span className="text-xs tabular-nums text-ink-muted w-[5.5rem] text-right shrink-0">{dateLabel(c.date)}</span>
+                </div>
+              );
+            }}
+          />
+        </Card>
+      </div>
+    );
+  }
+  const me = useControlledTennisPlayer(save);
+  const today = save.world.date;
+  const pastEvents = save.tennis!.calendar.filter(c => c.date < today).length;
+  return (
+    <div className="h-full flex flex-col gap-4">
+      <PageHeader
+        kicker="Tour"
+        title="Calendario ATP"
+        subtitle={`${save.tennis!.calendar.length} eventi · stagione ufficiale con settimane parallele`}
+        stats={[
+          { label: 'Completati', value: pastEvents, accent: 'brand' },
+          { label: 'In calendario', value: save.tennis!.calendar.length - pastEvents },
+        ]}
+      />
+      <Card padded={false} className="flex-1 min-h-0 flex flex-col" bodyClassName="flex-1 min-h-0">
+        <GameList
+          className="h-full"
+          items={save.tennis!.calendar}
+          renderItem={(c) => {
+            const t = save.tennis!.tournaments.find(x => x.id === c.tournamentId);
+            if (!t) return null;
+            const surface = t.surface === 'clay' ? 'Terra' : t.surface === 'grass' ? 'Erba' : t.indoor ? 'Indoor' : 'Hard';
+            const surfaceColor = t.surface === 'clay' ? '#e07a3d' : t.surface === 'grass' ? '#4ade80' : '#60a5fa';
+            const past = c.date < today;
+            const isNext = !past && c.date >= today;
+            const firstUpcoming = save.tennis!.calendar.find(x => x.date >= today)?.tournamentId;
+            const isNow = c.tournamentId === firstUpcoming;
+            const willPlay = !!save.flags['play_' + t.id];
+            const mandatory = me ? isMandatoryEntry(me, t) : false;
             return (
-              <li key={sp.id} className="flex items-center justify-between border-b border-line-soft pb-2 gap-2">
-                <div className="min-w-0">
-                  <div className="font-medium truncate">{sp.name}</div>
-                  <div className="text-xs text-ink-muted capitalize">{sp.sector} · {sp.durationYears} anni · bonus {sp.bonusTargets.length}</div>
+              <div className={`flex items-center gap-3 px-4 py-2.5 border-b border-line-soft last:border-0 transition-colors ${isNow && isNext ? 'bg-accent/10' : 'hover:bg-bg-elevated/40'}`}>
+                <span className="w-[4.6rem] shrink-0 text-[13px] font-bold tabular-nums text-ink-muted">{dateLabel(c.date)}</span>
+                <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: past ? '#2a3650' : surfaceColor, boxShadow: isNow && isNext ? `0 0 10px ${surfaceColor}88` : undefined }} />
+                <div className="flex-1 min-w-0">
+                  <div className={`font-semibold truncate ${isNow && isNext ? 'text-accent' : past ? 'text-ink-muted' : 'text-slate-200'}`}>
+                    {t.name}
+                    <span className="text-ink-dim font-normal"> · {t.city}</span>
+                  </div>
+                  <div className="text-[13px] text-ink-dim">{surface}</div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-ink text-xs">{formatMoney(sp.baseValuePerYear)}/a</span>
-                  <Button disabled={signed || save.sponsors.length >= 4} onClick={() => updateActive(s => {
-                    const role = s.sponsors.length === 0 ? 'title' : s.sponsors.length === 1 ? 'principal' : 'secondary';
-                    signSponsorDeal(s, sp.id, role);
-                  })}>{signed ? 'Attivo' : 'Firma'}</Button>
-                </div>
-              </li>
+                <Badge tone={t.category === 'grand_slam' ? 'gold' : t.category === 'atp1000' ? 'brand' : 'soft'}>{categoryLabel(t.category)}</Badge>
+                {me && mandatory && <Badge tone="gold">Obbligatorio</Badge>}
+                {me && willPlay && <Badge tone="ok">Iscritto</Badge>}
+              </div>
             );
-          })}
-        </ul>
+          }}
+        />
       </Card>
     </div>
   );
 }
 
 /* =========================================================================
- *  CALENDAR
- *  ========================================================================= */
-function CalendarSection({ save, setTab }: { save: Save; setTab?: (id: string) => void }) {
-  if (save.sport === 'football') {
-    const upcoming = save.football!.competitions.flatMap(c => c.schedule.map(m => ({ m, comp: c }))).filter(x => !x.m.played && x.m.date >= save.world.date && x.m.homeId !== '__tbd').sort((a, b) => (a.m.date < b.m.date ? -1 : 1)).slice(0, 36);
-    return <Card title="Calendario"><ul className="space-y-1 text-sm">{upcoming.map(({ m, comp }) => <li key={m.id} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5"><span className="text-ink-muted text-xs w-16 shrink-0">{dateLabel(m.date)}</span><span className="flex-1 truncate">{save.football!.clubs.find(c => c.id === m.homeId)?.shortName} - {save.football!.clubs.find(c => c.id === m.awayId)?.shortName}</span><Badge tone={comp.kind === 'cup' ? 'brand' : 'soft'}>{comp.kind === 'cup' ? comp.name : m.round}</Badge></li>)}</ul></Card>;
-  }
-  if (save.sport === 'f1') {
-    return (
-      <div className="space-y-3">
-        <Card
-          title="Calendario GP"
-          subtitle={`${save.f1!.calendar.length} round`}
-          actions={setTab ? <Button variant="subtle" onClick={() => setTab('tracks')}>Vedi tutte le piste</Button> : undefined}
-        >
-          <ul className="space-y-1 text-sm">{save.f1!.calendar.map(c => { const cir = save.f1!.circuits.find(x => x.id === c.circuitId)!; return <li key={c.round} className="flex items-center justify-between border-b border-line-soft py-1.5"><span className="text-ink-muted text-xs">{dateLabel(c.date)}</span><span>{officialGpName(cir)}</span><Badge tone="soft">R{c.round}</Badge></li>; })}</ul>
-        </Card>
-      </div>
-    );
-  }
-  return (
-    <Card title="Calendario ATP" subtitle={`${save.tennis!.calendar.length} eventi · stagione ufficiale`}>
-      <ul className="space-y-1 text-sm">
-        {save.tennis!.calendar.map(c => {
-          const t = save.tennis!.tournaments.find(x => x.id === c.tournamentId);
-          if (!t) return null;
-          const surface = t.surface === 'clay' ? 'Terra' : t.surface === 'grass' ? 'Erba' : t.indoor ? 'Indoor' : 'Hard';
-          return (
-            <li key={c.tournamentId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5">
-              <span className="text-ink-muted text-xs w-[4.5rem] shrink-0">{dateLabel(c.date)}</span>
-              <span className="flex-1 truncate">{t.name}<span className="text-ink-dim"> · {t.city}</span></span>
-              <Badge tone={t.category === 'grand_slam' ? 'gold' : t.category === 'atp1000' ? 'brand' : 'soft'}>{categoryLabel(t.category)}</Badge>
-              <span className="text-[10px] text-ink-dim w-12 text-right">{surface}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
-  );
-}
-
-/* =========================================================================
  *  NEWS
  *  ========================================================================= */
+export const NEWS_CATEGORY_LABEL: Record<string, string> = {
+  result: 'Risultato',
+  transfer_in: 'Acquisto',
+  transfer_out: 'Cessione',
+  contract: 'Contratto',
+  injury: 'Infortunio',
+  medical: 'Infortunio',
+  scouting: 'Scouting',
+  market: 'Mercato',
+  wages: 'Stipendi',
+  prize: 'Premi',
+  facilities: 'Strutture',
+  title: 'Titolo',
+  cup: 'Coppa',
+  rivalry: 'Rivalità',
+  press: 'Stampa',
+  fans: 'Tifosi',
+  board: 'Dirigenza',
+  season: 'Stagione',
+  info: 'Info',
+  career: 'Carriera',
+  youth: 'Giovanili',
+};
+
+export function newsCategoryTone(cat: string): 'ok' | 'warn' | 'bad' | 'brand' | 'soft' | 'gold' {
+  if (cat === 'title' || cat === 'cup' || cat === 'prize') return 'gold';
+  if (cat === 'result') return 'ok';
+  if (cat === 'transfer_in' || cat === 'transfer_out' || cat === 'market') return 'brand';
+  if (cat === 'injury' || cat === 'medical' || cat === 'board') return 'bad';
+  if (cat === 'contract' || cat === 'wages') return 'warn';
+  return 'soft';
+}
+
 function NewsSection({ save }: { save: Save }) {
+  const controlledName = save.controlledManager
+    ? save.controlledManager.lastName
+    : (save.controlledAthleteId
+      ? (save.football?.clubs.flatMap(c => c.players).find(p => p.id === save.controlledAthleteId)?.lastName
+        ?? save.f1?.teams.flatMap(t => t.drivers).find(d => d.id === save.controlledAthleteId)?.lastName
+        ?? save.tennis?.players.find(p => p.id === save.controlledAthleteId)?.lastName)
+      : '');
+  const clubName = save.clubId ? save.football?.clubs.find(c => c.id === save.clubId)?.name : undefined;
+  const teamName = save.teamId ? save.f1?.teams.find(t => t.id === save.teamId)?.name : undefined;
+  const aboutMe = (n: string) =>
+    (controlledName && n.toLowerCase().includes(controlledName.toLowerCase()))
+    || (clubName && n.toLowerCase().includes(clubName.toLowerCase()))
+    || (teamName && n.toLowerCase().includes(teamName.toLowerCase()));
   return (
-    <Card title="Notizie del mondo" subtitle={`${save.news.length} notizie`}>
-      <ul className="space-y-2">
-        {save.news.slice(0, 80).map(n => (
-          <li key={n.id} className="border-l-2 border-line pl-3 py-1">
-            <div className="text-sm font-medium">{n.headline}</div>
-            {n.body && <div className="text-xs text-ink-muted">{n.body}</div>}
-            <div className="text-[10px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
-          </li>
-        ))}
-        {save.news.length === 0 && <EmptyState title="Nessuna notizia" />}
-      </ul>
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Mondo"
+        title="Notizie"
+        subtitle={`${save.news.length} titoli dal circuito · le notizie su di te sono evidenziate`}
+        stats={[
+          { label: 'Totali', value: save.news.length, accent: 'brand' },
+          { label: 'Su di te', value: save.news.filter(n => aboutMe(n.headline)).length, accent: 'gold' },
+        ]}
+      />
+      <Card padded={false}>
+        {save.news.length === 0 ? (
+          <EmptyState title="Nessuna notizia" hint="Avanza il tempo: risultati, mercato e premi generano i titoli." />
+        ) : (
+          <GameList
+            items={save.news}
+            renderItem={(n) => {
+              const mine = aboutMe(n.headline);
+              return (
+                <div className={`flex items-start gap-3 px-4 py-3 border-b border-line-soft last:border-0 transition-colors hover:bg-bg-elevated/40 ${mine ? 'bg-accent/5' : ''}`}>
+                  <div className="flex flex-col items-center gap-1.5 shrink-0 w-[4.6rem] pt-0.5">
+                    <span className="text-[12px] tabular-nums text-ink-dim">{dateLabel(n.date)}</span>
+                    {mine && <Badge tone="brand" className="!text-[12px]">Su di te</Badge>}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className={`text-sm leading-snug ${mine ? 'font-semibold text-slate-50' : 'text-slate-200'}`}>
+                      {n.headline}
+                    </div>
+                    {n.body && <div className="text-xs text-ink-muted mt-0.5 leading-relaxed">{n.body}</div>}
+                  </div>
+                  <div className="shrink-0 flex flex-col items-end gap-1">
+                    <Badge tone={newsCategoryTone(n.category)}>{NEWS_CATEGORY_LABEL[n.category] ?? n.category}</Badge>
+                    {n.scope === 'world' && <Badge tone="soft" className="!text-[12px]">Mondo</Badge>}
+                  </div>
+                </div>
+              );
+            }}
+          />
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -2307,16 +3135,56 @@ function NewsSection({ save }: { save: Save }) {
  *  ========================================================================= */
 function HistorySection({ save }: { save: Save }) {
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Timeline carriera">
-        <ul className="space-y-2 text-sm">
-          {save.careerHistory.slice(0, 40).map((h, i) => <li key={i} className="flex items-center gap-3 border-b border-line-soft pb-1.5"><Badge tone="brand">Stagione {h.season}</Badge><span className="flex-1">{h.text}</span></li>)}
-        </ul>
-      </Card>
-      {save.sport === 'football' && (() => {
-        const club = useClub(save);
-        return <Card title="Storico club"><ul className="space-y-2 text-sm">{(club?.history ?? []).map((h, i) => <li key={i} className="border-b border-line-soft pb-1.5"><div className="font-medium">Stagione {h.season}</div><div className="text-xs text-ink-muted">Posizione {h.leaguePos}{h.trophies.length ? ' · Trofei: ' + h.trophies.join(', ') : ''}</div></li>)}</ul></Card>;
-      })()}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Archivio"
+        title="Storico"
+        subtitle={`${save.careerHistory.length} stagioni registrate · ${save.world.year - (save.careerHistory[0]?.season ?? save.world.year) + 1} anni di carriera`}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Timeline carriera" padded={false}>
+          {save.careerHistory.length === 0 ? (
+            <EmptyState title="Nessuna stagione completata" hint="Lo storico si scrive a fine stagione." />
+          ) : (
+            <ol className="px-4 py-3">
+              {save.careerHistory.slice(0, 8).map((h, i) => (
+                <li key={i} className="relative flex gap-3.5 pb-4 last:pb-1">
+                  {i < Math.min(save.careerHistory.length, 8) - 1 && <span className="tl-connector" />}
+                  <span className="tl-node tl-node-done z-10">S{h.season}</span>
+                  <span className="text-sm text-slate-200 pt-1">{h.text}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+        {save.sport === 'football' && (() => {
+          const club = useClub(save);
+          return (
+            <Card title={`Storico club · ${club?.name ?? ''}`} padded={false}>
+              {!club || (club.history ?? []).length === 0 ? (
+                <EmptyState title="Nessun dato club" hint="La storia del club si compila a fine stagione." />
+              ) : (
+                <ol className="px-4 py-3">
+                  {club.history.slice(0, 8).map((h, i) => (
+                    <li key={i} className="relative flex gap-3.5 pb-4 last:pb-1">
+                      {i < Math.min(club.history.length, 8) - 1 && <span className="tl-connector" />}
+                      <span className="tl-node z-10">S{h.season}</span>
+                      <div className="pt-0.5">
+                        <div className="text-sm font-medium text-slate-200">Posizione {h.leaguePos}</div>
+                        {h.trophies.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {h.trophies.map(t => <Badge key={t} tone="gold">{t}</Badge>)}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Card>
+          );
+        })()}
+      </div>
     </div>
   );
 }
@@ -2333,38 +3201,50 @@ function ProfileSection({ save }: { save: Save }) {
       ...cp.history.map((h, i) => ({ label: `S${h.season || i + 1}`, v: h.overall })),
       { label: 'Ora', v: cp.overall },
     ];
+    const clubOf = save.football!.clubs.find(c => c.players.some(p => p.id === cp.id));
     return (
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title={`${cp.firstName} ${cp.lastName}`}>
-          <div className="flex flex-col items-center text-center">
-            <Avatar seed={cp.id} label={cp.firstName[0] + cp.lastName[0]} size={96} />
-            <div className="mt-3 font-semibold">{cp.firstName} {cp.lastName}</div>
-            <div className="text-xs text-ink-muted">{countryName(cp.nationality)} · {cp.position} · {age} anni</div>
-            <div className="mt-2 flex flex-wrap gap-1 justify-center">
-              <Badge tone="brand">OVR {cp.overall}</Badge>
-              <Badge tone="soft">POT {cp.potential}</Badge>
-              <Badge tone="soft">{careerPhase(age, 'football')}</Badge>
+      <div className="space-y-5">
+        <PageHeader
+          kicker="La tua carriera"
+          title={`${cp.firstName} ${cp.lastName}`}
+          subtitle={`${countryName(cp.nationality)} · ${cp.position} · ${age} anni · ${careerPhase(age, 'football')}${clubOf ? ` · ${clubOf.name}` : ''}`}
+          stats={[
+            { label: 'OVR', value: cp.overall, accent: 'brand' },
+            { label: 'POT', value: cp.potential },
+            { label: 'Gol', value: cp.seasonStats.goals, accent: 'gold' },
+            { label: 'Media', value: cp.seasonStats.avgRating.toFixed(1) },
+          ]}
+        />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card>
+            <div className="flex flex-col items-center text-center">
+              <Avatar seed={cp.id} label={cp.firstName[0] + cp.lastName[0]} size={96} />
+              <div className="mt-3 font-semibold">{cp.firstName} {cp.lastName}</div>
+              <div className="text-xs text-ink-muted">{countryName(cp.nationality)} · {cp.position} · {age} anni</div>
+              <div className="mt-2 flex flex-wrap gap-1 justify-center">
+                <Badge tone="brand">OVR {cp.overall}</Badge>
+                <Badge tone="soft">POT {cp.potential}</Badge>
+                <Badge tone="soft">{careerPhase(age, 'football')}</Badge>
+              </div>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2 mt-4">
-            <Stat label="Gol" value={cp.seasonStats.goals} accent="brand" />
-            <Stat label="Assist" value={cp.seasonStats.assists} />
-            <Stat label="Presenze" value={cp.seasonStats.appearances} />
-            <Stat label="Media voto" value={cp.seasonStats.avgRating.toFixed(2)} />
-            <Stat label="Stipendio" value={formatMoney(cp.wage)} />
-            <Stat label="Valore" value={formatMoney(cp.value)} />
-          </div>
-        </Card>
-        <Card title="Skills" className="lg:col-span-1">
-          <div className="space-y-2">
-            {Object.entries(cp.skills).map(([k, v]) => (
-              <div key={k}><div className="flex justify-between text-xs mb-0.5"><span className="capitalize text-ink-muted">{k}</span><span>{v}</span></div><ProgressBar value={v} /></div>
-            ))}
-          </div>
-        </Card>
-        <Card title="Curva OVR carriera">
-          <SparkLine data={ovrHist} color="#34d399" height={180} />
-        </Card>
+            <div className="grid grid-cols-2 gap-2 mt-4">
+              <Stat label="Assist" value={cp.seasonStats.assists} />
+              <Stat label="Presenze" value={cp.seasonStats.appearances} />
+              <Stat label="Stipendio" value={formatMoney(cp.wage)} />
+              <Stat label="Valore" value={formatMoney(cp.value)} />
+            </div>
+          </Card>
+          <Card title="Skills">
+            <div className="space-y-2">
+              {Object.entries(cp.skills).map(([k, v]) => (
+                <div key={k}><div className="flex justify-between text-xs mb-0.5"><span className="capitalize text-ink-muted">{k}</span><span>{v}</span></div><ProgressBar value={v} /></div>
+              ))}
+            </div>
+          </Card>
+          <Card title="Curva OVR carriera">
+            <SparkLine data={ovrHist} color="#34d399" height={180} />
+          </Card>
+        </div>
       </div>
     );
   }
@@ -2373,28 +3253,43 @@ function ProfileSection({ save }: { save: Save }) {
     if (!cd) return <EmptyState title="Profilo non disponibile" />;
     const ptsHist = cd.history.map((h, i) => ({ label: `S${h.season || i + 1}`, v: h.points }));
     if (cd.seasonStats.points) ptsHist.push({ label: 'Ora', v: cd.seasonStats.points });
+    const teamOf = save.f1!.teams.find(t => t.drivers.some(d => d.id === cd.id));
+    const champIdx = championshipDriverStandings(save).findIndex(x => x.driver.id === cd.id);
     return (
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title={`#${cd.number} ${cd.firstName} ${cd.lastName}`}>
-          <div className="flex flex-col items-center text-center mb-3">
-            <Avatar seed={cd.id} label={cd.firstName[0] + cd.lastName[0]} size={96} />
-            <div className="text-xs text-ink-muted mt-2">{countryName(cd.nationality)} · {ageAt(cd.birthDate, save.world.date)}a · {careerPhase(ageAt(cd.birthDate, save.world.date), 'f1')}</div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Stat label="Punti" value={cd.seasonStats.points} accent="brand" />
-            <Stat label="Vittorie" value={cd.seasonStats.wins} accent="gold" />
-            <Stat label="Podi" value={cd.seasonStats.podiums} />
-            <Stat label="Pole" value={cd.seasonStats.poles} />
-          </div>
-        </Card>
-        <Card title="Skills pilota">
-          <div className="grid grid-cols-2 gap-2">
-            {Object.entries(cd.skills).map(([k, v]) => <Stat key={k} label={skillLabel(k)} value={v as number} />)}
-          </div>
-        </Card>
-        <Card title="Punti per stagione">
-          <SimpleBar data={ptsHist.length ? ptsHist : [{ label: '—', v: 0 }]} color="#ff4655" height={180} />
-        </Card>
+      <div className="space-y-5">
+        <PageHeader
+          kicker="La tua carriera"
+          title={`#${cd.number} ${cd.firstName} ${cd.lastName}`}
+          subtitle={`${countryName(cd.nationality)} · ${ageAt(cd.birthDate, save.world.date)}a · ${careerPhase(ageAt(cd.birthDate, save.world.date), 'f1')}${teamOf ? ` · ${teamOf.name}` : ''}`}
+          stats={[
+            { label: 'Campionato', value: champIdx >= 0 ? `#${champIdx + 1}` : '—', accent: 'brand' },
+            { label: 'Punti', value: cd.seasonStats.points },
+            { label: 'Vittorie', value: cd.seasonStats.wins, accent: 'gold' },
+            { label: 'Podi', value: cd.seasonStats.podiums },
+          ]}
+        />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card>
+            <div className="flex flex-col items-center text-center mb-3">
+              <Avatar seed={cd.id} label={cd.firstName[0] + cd.lastName[0]} size={96} />
+              <div className="text-xs text-ink-muted mt-2">{countryName(cd.nationality)} · {ageAt(cd.birthDate, save.world.date)}a · {careerPhase(ageAt(cd.birthDate, save.world.date), 'f1')}</div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Stat label="Pole" value={cd.seasonStats.poles} />
+              <Stat label="Giri veloci" value={cd.seasonStats.fastestLaps} />
+              <Stat label="Reputazione" value={cd.reputation} accent="brand" />
+              <Stat label="Contratto fino" value={cd.contractUntil} />
+            </div>
+          </Card>
+          <Card title="Skills pilota">
+            <div className="grid grid-cols-2 gap-2">
+              {Object.entries(cd.skills).map(([k, v]) => <Stat key={k} label={skillLabel(k)} value={v as number} />)}
+            </div>
+          </Card>
+          <Card title="Punti per stagione">
+            <SimpleBar data={ptsHist.length ? ptsHist : [{ label: '—', v: 0 }]} color="#ff4655" height={180} />
+          </Card>
+        </div>
       </div>
     );
   }
@@ -2403,33 +3298,46 @@ function ProfileSection({ save }: { save: Save }) {
   const rankHist = tp.history.map((h, i) => ({ label: `S${h.season || i + 1}`, v: Math.max(0, 100 - (h.yearEndRank || 100)) }));
   rankHist.push({ label: 'Ora', v: Math.max(0, 100 - tp.ranking) });
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <Card title={`${tp.firstName} ${tp.lastName}`}>
-        <div className="flex flex-col items-center text-center">
-          <Avatar seed={tp.id} label={tp.firstName[0] + tp.lastName[0]} size={96} />
-          <div className="mt-3 font-semibold">{tp.firstName} {tp.lastName}</div>
-          <div className="text-xs text-ink-muted">#{tp.ranking} · {countryName(tp.nationality)} · {ageAt(tp.birthDate, save.world.date)}a</div>
-          <div className="mt-2 flex gap-2 flex-wrap justify-center">
-            <Badge tone="brand">OVR {tp.overall}</Badge>
-            <Badge tone="soft">{styleLabelTennis(tp.style)}</Badge>
-            <Badge tone="soft">{careerPhase(ageAt(tp.birthDate, save.world.date), 'tennis')}</Badge>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="La tua carriera"
+        title={`${tp.firstName} ${tp.lastName}`}
+        subtitle={`${countryName(tp.nationality)} · ${ageAt(tp.birthDate, save.world.date)}a · ${careerPhase(ageAt(tp.birthDate, save.world.date), 'tennis')} · ${styleLabelTennis(tp.style)}`}
+        stats={[
+          { label: 'Ranking', value: `#${tp.ranking}`, accent: 'gold', sub: `best #${tp.bestRanking}` },
+          { label: 'OVR', value: tp.overall, accent: 'brand' },
+          { label: 'Titoli', value: tp.titles },
+          { label: 'Slam', value: tp.slams, accent: 'gold' },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card>
+          <div className="flex flex-col items-center text-center">
+            <Avatar seed={tp.id} label={tp.firstName[0] + tp.lastName[0]} size={96} />
+            <div className="mt-3 font-semibold">{tp.firstName} {tp.lastName}</div>
+            <div className="text-xs text-ink-muted">#{tp.ranking} · {countryName(tp.nationality)} · {ageAt(tp.birthDate, save.world.date)}a</div>
+            <div className="mt-2 flex gap-2 flex-wrap justify-center">
+              <Badge tone="brand">OVR {tp.overall}</Badge>
+              <Badge tone="soft">{styleLabelTennis(tp.style)}</Badge>
+              <Badge tone="soft">{careerPhase(ageAt(tp.birthDate, save.world.date), 'tennis')}</Badge>
+            </div>
           </div>
-        </div>
-        <div className="grid grid-cols-2 gap-2 mt-4">
-          <Stat label="Titoli" value={tp.titles} accent="gold" />
-          <Stat label="Slam" value={tp.slams} />
-          <Stat label="W-L stagione" value={`${tp.seasonStats.wins}-${tp.seasonStats.losses}`} />
-          <Stat label="Best rank" value={`#${tp.bestRanking}`} />
-        </div>
-      </Card>
-      <Card title="Tecnica">
-        <div className="grid grid-cols-2 gap-2">
-          {Object.entries(tp.technical).map(([k, v]) => <Stat key={k} label={labelTech(k)} value={v as number} />)}
-        </div>
-      </Card>
-      <Card title="Indice ranking (100−rank)">
-        <SparkLine data={rankHist} color="#f2c14e" height={180} />
-      </Card>
+          <div className="grid grid-cols-2 gap-2 mt-4">
+            <Stat label="W-L stagione" value={`${tp.seasonStats.wins}-${tp.seasonStats.losses}`} />
+            <Stat label="Race pt" value={tp.racePoints} />
+            <Stat label="Confidenza" value={Math.round(tp.confidence)} />
+            <Stat label="Morale" value={Math.round(tp.morale)} />
+          </div>
+        </Card>
+        <Card title="Tecnica">
+          <div className="grid grid-cols-2 gap-2">
+            {Object.entries(tp.technical).map(([k, v]) => <Stat key={k} label={labelTech(k)} value={v as number} />)}
+          </div>
+        </Card>
+        <Card title="Indice ranking (100−rank)">
+          <SparkLine data={rankHist} color="#f2c14e" height={180} />
+        </Card>
+      </div>
     </div>
   );
 }
@@ -2460,63 +3368,74 @@ function ContractSection({ save, updateActive }: { save: Save; updateActive: (m:
   }
   const yearsLeft = info ? info.until - save.world.year : 0;
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title={info ? `Contratto · ${name}` : 'Contratto'}>
-        {!info ? <EmptyState title="Nessun contratto da mostrare" /> : (
-          <>
-            <dl className="space-y-1 text-sm">
-              <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Ruolo</dt><dd>{info.role}</dd></div>
-              <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Compenso annuo</dt><dd className="font-semibold">{formatMoney(info.annual)}</dd></div>
-              <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Scadenza</dt><dd>{info.until} ({yearsLeft <= 0 ? 'scaduto' : `${yearsLeft}a`})</dd></div>
-              {info.bonus != null && <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Bonus vittoria</dt><dd className="text-ok">{formatMoney(info.bonus)}</dd></div>}
-              {info.release != null && <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Clausola</dt><dd>{formatMoney(info.release)}</dd></div>}
-            </dl>
-            {(info.kind === 'foot' || info.kind === 'f1') && yearsLeft <= 1 && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button variant="primary" onClick={() => updateActive(s => {
-                  if (info!.kind === 'foot' && s.football) {
-                    const p = s.football.clubs.flatMap(c => c.players).find(x => x.id === info!.id);
-                    if (!p) return;
-                    p.wage = Math.round(p.wage * 1.12);
-                    p.contractUntil = s.world.year + 3;
-                    p.morale = clamp(p.morale + 10, 0, 100);
-                    s.news.unshift({ id: uid('news'), date: s.world.date, sport: 'football', headline: `${p.firstName} ${p.lastName} rinnova per 3 anni.`, body: '', category: 'contract', scope: 'career' });
-                  }
-                  if (info!.kind === 'f1' && s.f1) {
-                    const d = s.f1.teams.flatMap(t => t.drivers).find(x => x.id === info!.id);
-                    if (!d) return;
-                    d.wage = Math.round(d.wage * 1.15);
-                    d.contractUntil = s.world.year + 2;
-                    d.morale = clamp(d.morale + 10, 0, 100);
-                    s.news.unshift({ id: uid('news'), date: s.world.date, sport: 'f1', headline: `${d.firstName} ${d.lastName} rinnova con la scuderia.`, body: '', category: 'contract', scope: 'career' });
-                  }
-                })}>Proponi rinnovo</Button>
-                <Button variant="subtle" onClick={() => updateActive(s => {
-                  if (info!.kind === 'foot' && s.football) {
-                    const p = s.football.clubs.flatMap(c => c.players).find(x => x.id === info!.id);
-                    if (!p) return;
-                    const ask = Math.round(p.wage * 1.35);
-                    s.decisions.push({
-                      id: uid('dec'), kind: 'contract_offer', title: 'Controfferta in corso',
-                      body: `Hai chiesto ${ask.toLocaleString('it-IT')} €/anno. Il club valuterà.`,
-                      options: [
-                        { id: 'accept', label: 'Accetta proposta club (+12%)' },
-                        { id: 'reject', label: 'Ritira richiesta' },
-                      ],
-                      payload: { playerId: p.id, wage: Math.round(p.wage * 1.12), years: 3, kind: 'player_renewal' },
-                    });
-                  }
-                })}>Controfferta +35%</Button>
-              </div>
-            )}
-          </>
-        )}
-      </Card>
-      <Card title="Decisioni contratto">
-        {save.decisions.filter(d => d.kind === 'contract_offer').length === 0
-          ? <EmptyState title="Nessuna trattativa aperta" hint="Le scadenze generano offerte automaticamente a fine stagione." />
-          : <DecisionsPanel save={{ ...save, decisions: save.decisions.filter(d => d.kind === 'contract_offer') }} updateActive={updateActive} />}
-      </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Carriera"
+        title={info ? `Contratto · ${name}` : 'Contratto'}
+        subtitle={info ? `${info.role} · scadenza ${info.until} (${yearsLeft <= 0 ? 'scaduto' : `${yearsLeft}a`})` : 'Nessun contratto attivo da mostrare.'}
+        stats={info ? [
+          { label: 'Compenso', value: formatMoney(info.annual), accent: 'brand' },
+          { label: 'Scadenza', value: info.until, accent: yearsLeft <= 1 ? 'warn' : 'ok' },
+        ] : undefined}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Dettagli contratto">
+          {!info ? <EmptyState title="Nessun contratto da mostrare" /> : (
+            <>
+              <dl className="space-y-1 text-sm">
+                <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Ruolo</dt><dd>{info.role}</dd></div>
+                <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Compenso annuo</dt><dd className="font-semibold tabular-nums">{formatMoney(info.annual)}</dd></div>
+                <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Scadenza</dt><dd>{info.until} ({yearsLeft <= 0 ? 'scaduto' : `${yearsLeft}a`})</dd></div>
+                {info.bonus != null && <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Bonus vittoria</dt><dd className="text-ok tabular-nums">{formatMoney(info.bonus)}</dd></div>}
+                {info.release != null && <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Clausola</dt><dd className="tabular-nums">{formatMoney(info.release)}</dd></div>}
+              </dl>
+              {(info.kind === 'foot' || info.kind === 'f1') && yearsLeft <= 1 && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button variant="primary" onClick={() => updateActive(s => {
+                    if (info!.kind === 'foot' && s.football) {
+                      const p = s.football.clubs.flatMap(c => c.players).find(x => x.id === info!.id);
+                      if (!p) return;
+                      p.wage = Math.round(p.wage * 1.12);
+                      p.contractUntil = s.world.year + 3;
+                      p.morale = clamp(p.morale + 10, 0, 100);
+                      s.news.unshift({ id: uid('news'), date: s.world.date, sport: 'football', headline: `${p.firstName} ${p.lastName} rinnova per 3 anni.`, body: '', category: 'contract', scope: 'career' });
+                    }
+                    if (info!.kind === 'f1' && s.f1) {
+                      const d = s.f1.teams.flatMap(t => t.drivers).find(x => x.id === info!.id);
+                      if (!d) return;
+                      d.wage = Math.round(d.wage * 1.15);
+                      d.contractUntil = s.world.year + 2;
+                      d.morale = clamp(d.morale + 10, 0, 100);
+                      s.news.unshift({ id: uid('news'), date: s.world.date, sport: 'f1', headline: `${d.firstName} ${d.lastName} rinnova con la scuderia.`, body: '', category: 'contract', scope: 'career' });
+                    }
+                  })}>Proponi rinnovo</Button>
+                  <Button variant="subtle" onClick={() => updateActive(s => {
+                    if (info!.kind === 'foot' && s.football) {
+                      const p = s.football.clubs.flatMap(c => c.players).find(x => x.id === info!.id);
+                      if (!p) return;
+                      const ask = Math.round(p.wage * 1.35);
+                      s.decisions.push({
+                        id: uid('dec'), kind: 'contract_offer', title: 'Controfferta in corso',
+                        body: `Hai chiesto ${ask.toLocaleString('it-IT')} €/anno. Il club valuterà.`,
+                        options: [
+                          { id: 'accept', label: 'Accetta proposta club (+12%)' },
+                          { id: 'reject', label: 'Ritira richiesta' },
+                        ],
+                        payload: { playerId: p.id, wage: Math.round(p.wage * 1.12), years: 3, kind: 'player_renewal' },
+                      });
+                    }
+                  })}>Controfferta +35%</Button>
+                </div>
+              )}
+            </>
+          )}
+        </Card>
+        <Card title="Decisioni contratto">
+          {save.decisions.filter(d => d.kind === 'contract_offer').length === 0
+            ? <EmptyState title="Nessuna trattativa aperta" hint="Le scadenze generano offerte automaticamente a fine stagione." />
+            : <DecisionsPanel save={{ ...save, decisions: save.decisions.filter(d => d.kind === 'contract_offer') }} updateActive={updateActive} />}
+        </Card>
+      </div>
     </div>
   );
 }
@@ -2526,42 +3445,55 @@ function ContractSection({ save, updateActive }: { save: Save; updateActive: (m:
  *  ========================================================================= */
 function RivalrySection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const rivalries = getRivalries(save);
+  const hottest = rivalries.slice().sort((a, b) => b.intensity - a.intensity)[0];
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Rivalità" subtitle="Impatto su morale e intensità" actions={
-        <Button variant="subtle" onClick={() => updateActive(s => { ensureRivalries(s, new Rng(`${s.id}:riv-force`)); })}>Genera rivalità</Button>
-      }>
-        {rivalries.length === 0 ? <EmptyState title="Nessuna rivalità ancora" hint="Clicca Genera o avanza la stagione: derby e duelli ranking nasceranno da soli." /> : (
-          <ul className="space-y-3">
-            {rivalries.map(r => (
-              <li key={r.id} className="border border-line-soft rounded-xl p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-sm">{r.name}</div>
-                    <div className="text-xs text-ink-muted capitalize">{r.kind} · {r.targetName}</div>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Narrativa"
+        title="Rivalità"
+        subtitle="Duelli che muovono morale e intensità. Si accendono da derby, ranking e risultati incrociati."
+        stats={[
+          { label: 'Rivalità', value: rivalries.length, accent: 'brand' },
+          { label: 'Più calda', value: hottest ? `${hottest.intensity}` : '—', accent: hottest && hottest.intensity >= 75 ? 'bad' : 'warn' },
+        ]}
+        actions={
+          <Button variant="subtle" onClick={() => updateActive(s => { ensureRivalries(s, new Rng(`${s.id}:riv-force`)); })}>Genera rivalità</Button>
+        }
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card padded={false}>
+          {rivalries.length === 0 ? <EmptyState title="Nessuna rivalità ancora" hint="Clicca Genera o avanza la stagione: derby e duelli ranking nasceranno da soli." /> : (
+            <ul className="px-4 py-2">
+              {rivalries.map(r => (
+                <li key={r.id} className="border-b border-line-soft last:border-0 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm truncate">{r.name}</div>
+                      <div className="text-xs text-ink-muted capitalize">{r.kind} · {r.targetName}</div>
+                    </div>
+                    <Badge tone={r.intensity >= 75 ? 'bad' : r.intensity >= 50 ? 'warn' : 'soft'}>Intensità {r.intensity}</Badge>
                   </div>
-                  <Badge tone={r.intensity >= 75 ? 'bad' : r.intensity >= 50 ? 'warn' : 'soft'}>Intensità {r.intensity}</Badge>
-                </div>
-                <div className="mt-2"><ProgressBar value={r.intensity} accent={r.intensity >= 75 ? 'bad' : 'brand'} /></div>
-                <div className="mt-2 grid grid-cols-4 gap-2 text-center text-xs">
-                  <div><div className="text-ink-muted">V</div><div className="font-bold text-ok">{r.wins}</div></div>
-                  <div><div className="text-ink-muted">N</div><div className="font-bold">{r.draws}</div></div>
-                  <div><div className="text-ink-muted">P</div><div className="font-bold text-bad">{r.losses}</div></div>
-                  <div><div className="text-ink-muted">Ultimo</div><div className="font-bold">{r.lastResult ?? '—'}</div></div>
-                </div>
-              </li>
-            ))}
+                  <div className="mt-2"><ProgressBar value={r.intensity} accent={r.intensity >= 75 ? 'bad' : 'brand'} /></div>
+                  <div className="mt-2 grid grid-cols-4 gap-2 text-center text-xs">
+                    <div className="rounded-lg bg-bg-sunken py-1.5"><div className="text-ink-muted">V</div><div className="font-bold text-ok tabular-nums">{r.wins}</div></div>
+                    <div className="rounded-lg bg-bg-sunken py-1.5"><div className="text-ink-muted">N</div><div className="font-bold tabular-nums">{r.draws}</div></div>
+                    <div className="rounded-lg bg-bg-sunken py-1.5"><div className="text-ink-muted">P</div><div className="font-bold text-bad tabular-nums">{r.losses}</div></div>
+                    <div className="rounded-lg bg-bg-sunken py-1.5"><div className="text-ink-muted">Ultimo</div><div className="font-bold tabular-nums">{r.lastResult ?? '—'}</div></div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Come funzionano">
+          <ul className="text-sm space-y-2 text-ink-muted">
+            <li>• I derby nascono da rivalità di città/club nel mondo calcio.</li>
+            <li>• In F1 e Tennis i rivali emergono dal ranking e dalla reputazione.</li>
+            <li>• Intensità alta aumenta il focus pre-gara (e la pressione).</li>
+            <li>• Vittorie e sconfitte consecutive alimentano la rivalità.</li>
           </ul>
-        )}
-      </Card>
-      <Card title="Come funzionano">
-        <ul className="text-sm space-y-2 text-ink-muted">
-          <li>• I derby nascono da rivalità di città/club nel mondo calcio.</li>
-          <li>• In F1 e Tennis i rivali emergono dal ranking e dalla reputazione.</li>
-          <li>• Intensità alta aumenta il focus pre-gara (e la pressione).</li>
-          <li>• Vittorie e sconfitte consecutive alimentano la rivalità.</li>
-        </ul>
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -2586,64 +3518,68 @@ function StrategySection({ save, updateActive }: { save: Save; updateActive: (m:
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Strategia GP" subtitle="Salvata per pilota e usata alla prossima gara">
-        {drivers.length > 1 && (
-          <label className="block mb-3"><span className="label">Pilota</span>
-            <select className="input" value={driverId} onChange={e => setDriverId(e.target.value)}>
-              {drivers.map(d => <option key={d.id} value={d.id}>{d.firstName} {d.lastName}</option>)}
-            </select>
-          </label>
-        )}
-        <div className="space-y-3">
-          <label className="block"><span className="label">Piano pit stop</span>
-            <select className="input" value={strat.plan} onChange={e => patch({ plan: e.target.value as PitStrategyPlan })}>
-              <option value="one_stop">Una sosta</option><option value="two_stop">Due soste</option><option value="three_stop">Tre soste</option><option value="aggressive">Aggressiva</option><option value="conservative">Conservativa</option>
-            </select>
-          </label>
-          <div>
-            <span className="label">Pneumatico di partenza</span>
-            <div className="grid grid-cols-5 gap-1.5">
-              {([
-                ['soft', 'Soft', '#ef4444'],
-                ['medium', 'Med', '#facc15'],
-                ['hard', 'Hard', '#e5e7eb'],
-                ['inter', 'Int', '#22c55e'],
-                ['wet', 'Wet', '#3b82f6'],
-              ] as const).map(([id, lab, col]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => patch({ startingTyre: id })}
-                  className={clsx(
-                    'rounded-xl border px-1.5 py-2 text-center transition',
-                    strat.startingTyre === id ? 'border-white/40 bg-white/10' : 'border-white/10 bg-black/30 hover:bg-white/5',
-                  )}
-                >
-                  <span className="mx-auto mb-1 block h-3 w-3 rounded-full border border-black/40" style={{ background: col }} />
-                  <span className="text-[10px] font-bold uppercase tracking-wide text-white/70">{lab}</span>
-                </button>
-              ))}
+    <div className="space-y-4">
+      <PageHeader
+        kicker="Gara"
+        title="Strategia GP"
+        subtitle="Piano pit, gomme di partenza e aggressività: salvati per pilota e applicati dal motore alla prossima gara."
+        stats={[
+          { label: 'Piano', value: strat.plan === 'one_stop' ? '1 sosta' : strat.plan === 'two_stop' ? '2 soste' : strat.plan === 'three_stop' ? '3 soste' : strat.plan === 'aggressive' ? 'Aggressivo' : 'Conservativo', accent: 'brand' },
+          { label: 'Gomma', value: strat.startingTyre === 'soft' ? 'Soft' : strat.startingTyre === 'medium' ? 'Med' : strat.startingTyre === 'hard' ? 'Hard' : strat.startingTyre === 'inter' ? 'Int' : 'Wet' },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Piano gara" subtitle="Salvata per pilota e usata alla prossima gara">
+          <div className="grid grid-cols-2 gap-3 mb-3">
+            {drivers.length > 1 && (
+              <label className="block"><span className="label">Pilota</span>
+                <select className="input" value={driverId} onChange={e => setDriverId(e.target.value)}>
+                  {drivers.map(d => <option key={d.id} value={d.id}>{d.firstName} {d.lastName}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="block"><span className="label">Piano pit stop</span>
+              <select className="input" value={strat.plan} onChange={e => patch({ plan: e.target.value as PitStrategyPlan })}>
+                <option value="one_stop">Una sosta</option><option value="two_stop">Due soste</option><option value="three_stop">Tre soste</option><option value="aggressive">Aggressiva</option><option value="conservative">Conservativa</option>
+              </select>
+            </label>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <span className="label">Pneumatico di partenza</span>
+              <div className="grid grid-cols-5 gap-1.5">
+                {([
+                  ['soft', 'Soft', '#ef4444'],
+                  ['medium', 'Med', '#facc15'],
+                  ['hard', 'Hard', '#e5e7eb'],
+                  ['inter', 'Int', '#22c55e'],
+                  ['wet', 'Wet', '#3b82f6'],
+                ] as const).map(([id, lab, col]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => patch({ startingTyre: id })}
+                    className={clsx(
+                      'rounded-xl border px-1.5 py-2 text-center transition',
+                      strat.startingTyre === id ? 'border-white/40 bg-white/10' : 'border-white/10 bg-black/30 hover:bg-white/5',
+                    )}
+                  >
+                    <span className="mx-auto mb-1 block h-3 w-3 rounded-full border border-black/40" style={{ background: col }} />
+                    <span className="text-[12px] font-bold uppercase tracking-wide text-white/70">{lab}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+              <Slider label="Aggressività" value={strat.aggressiveness} onChange={v => patch({ aggressiveness: v })} />
+              <Slider label="Rischio" value={strat.risk} onChange={v => patch({ risk: v })} />
+              <Slider label="Fuel mode" value={strat.fuelMode} onChange={v => patch({ fuelMode: v })} />
+              <Slider label="ERS deploy" value={strat.ersMode} onChange={v => patch({ ersMode: v })} />
             </div>
           </div>
-          <Slider label="Aggressività" value={strat.aggressiveness} onChange={v => patch({ aggressiveness: v })} />
-          <Slider label="Rischio" value={strat.risk} onChange={v => patch({ risk: v })} />
-          <Slider label="Fuel mode" value={strat.fuelMode} onChange={v => patch({ fuelMode: v })} />
-          <Slider label="ERS deploy" value={strat.ersMode} onChange={v => patch({ ersMode: v })} />
-        </div>
-      </Card>
-      <Card title="Riepilogo">
-        <dl className="text-sm space-y-1">
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Piano</dt><dd>{strat.plan}</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Gomme</dt><dd>{strat.startingTyre}</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Aggressività</dt><dd>{strat.aggressiveness}</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Rischio</dt><dd>{strat.risk}</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Fuel</dt><dd>{strat.fuelMode}</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">ERS</dt><dd>{strat.ersMode}</dd></div>
-        </dl>
-        <p className="text-xs text-ink-muted mt-3">La strategia è persistita in salvataggio (`strategy_&lt;driverId&gt;`) e applicata dal motore gara.</p>
-      </Card>
-      <TeamOrdersCard save={save} updateActive={updateActive} />
+        </Card>
+        <TeamOrdersCard save={save} updateActive={updateActive} />
+      </div>
     </div>
   );
 }
@@ -2663,7 +3599,6 @@ function TeamOrdersCard({ save, updateActive }: { save: Save; updateActive: (m: 
     <Card
       title="Ordini di scuderia"
       subtitle={isTp ? 'Valgono per il prossimo GP quando i due monoposto sono vicini' : 'Il box può chiederti di non attaccare o di fare strada'}
-      className="lg:col-span-2"
     >
       <div className="flex flex-wrap gap-2 mb-3">
         <Badge tone={order.policy === 'free' ? 'ok' : order.policy === 'hold' ? 'warn' : 'brand'}>
@@ -2695,8 +3630,8 @@ function TeamOrdersCard({ save, updateActive }: { save: Save; updateActive: (m: 
               ))}
             </div>
           )}
-          <p className="text-[11px] text-ink-muted">
-            Tieni posizione: il secondo non attacca il compagno. Favorisci: se {a.lastName}/{b.lastName} è vicino al #1 dopo il primo terzo di gara, il box chiede di fare strada. Ignorare l'ordine costa morale al leader.
+          <p className="text-[13px] text-ink-muted">
+            Il box interviene quando i due monoposto sono vicini. Ignorare l'ordine costa morale al leader.
           </p>
         </div>
       ) : (
@@ -2728,78 +3663,116 @@ function ScheduleSection({ save, updateActive }: { save: Save; updateActive: (m:
   if (save.sport !== 'tennis') return null;
   const upcoming = save.tennis!.calendar.filter(c => c.date >= save.world.date);
   const defendingTotal = me ? totalPointsToDefend(me) : 0;
+  const entered = me ? upcoming.filter(c => save.flags['play_' + c.tournamentId]).length : 0;
+  const togglePlay = (c: typeof upcoming[number]) => updateActive((s: Save) => {
+    const t = s.tennis!.tournaments.find(x => x.id === c.tournamentId);
+    if (!t) return;
+    const next = !s.flags['play_' + t.id];
+    const flags = { ...(s.flags ?? {}), ['play_' + t.id]: next };
+    if (next) {
+      for (const other of tournamentsOnDate(s, c.date)) {
+        if (other.id !== t.id) flags['play_' + other.id] = false;
+      }
+    }
+    s.flags = flags;
+  });
   return (
-    <Card title="Scegli i tornei" subtitle="Iscrizione, punti difesi, trasferte e superfici. Un torneo a settimana.">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Programmazione"
+        title="Scegli i tornei"
+        subtitle="Un torneo a settimana: iscrizione, punti difesi, trasferte e superfici. Gli obblighi top-30 non si possono saltare."
+        stats={me ? [
+          { label: 'Fatica', value: Math.round(me.fatigue), accent: me.fatigue > 70 ? 'bad' : me.fatigue > 45 ? 'warn' : 'ok' },
+          { label: 'Forma', value: me.form > 0 ? `+${me.form}` : me.form, accent: me.form > 0 ? 'ok' : undefined },
+          { label: 'Superficie', value: bestSurface(me) === 'clay' ? 'Terra' : bestSurface(me) === 'grass' ? 'Erba' : 'Cemento', accent: 'brand' },
+          { label: 'Iscritti', value: entered },
+          ...(me.peak ? [{ label: 'Picco', value: `${Math.round(me.peak.value)}%`, accent: 'brand' as const }] : []),
+        ] : undefined}
+      />
       {me && defendingTotal > 0 && (
-        <p className="text-xs text-ink-muted mb-2">
-          Hai <span className="text-amber-300 font-semibold">{defendingTotal} pt da difendere</span> nelle prossime settimane:
-          saltare un torneo significa perderli alla data dell'edizione.
-        </p>
+        <div className="rounded-xl border border-warn/30 bg-warn/8 px-4 py-3 text-sm text-ink-muted flex items-center gap-2.5">
+          <span className="h-2 w-2 rounded-full bg-warn animate-soft-pulse shrink-0" />
+          <span>
+            Hai <strong className="text-warn tabular-nums">{defendingTotal} pt da difendere</strong> nelle prossime settimane: saltare un torneo significa perderli alla data dell'edizione.
+          </span>
+        </div>
       )}
-      {me && (
-        <p className="text-xs text-ink-muted mb-2">
-          Fatica attuale <span className="font-semibold text-slate-200">{Math.round(me.fatigue)}</span>
-          {' · '}Superficie migliore: <span className="font-semibold text-slate-200">{bestSurface(me) === 'clay' ? 'Terra' : bestSurface(me) === 'grass' ? 'Erba' : 'Cemento'}</span>
-          {' · '}Forma {me.form > 0 ? '+' : ''}{me.form.toFixed(1)}
-        </p>
-      )}
-      <ul className="space-y-1 text-sm">
-        {upcoming.map(c => {
-          const t = save.tennis!.tournaments.find(x => x.id === c.tournamentId);
-          if (!t) return null;
-          const willPlay = !!save.flags['play_' + t.id];
-          const entry = describeEntry(save, t);
-          const surface = t.surface === 'clay' ? 'Terra' : t.surface === 'grass' ? 'Erba' : t.indoor ? 'Indoor' : 'Hard';
-          const blocked = entry.status === 'ineligible';
-          const defending = me?.pointsToDefend?.[t.id] ?? 0;
-          const mandatory = me ? isMandatoryEntry(me, t) : false;
-          const load = me ? previewTravel(save, t, c.date) : null;
-          const surfSkill = me ? (me.surface[t.surface] ?? 60) : 0;
-          return (
-            <li key={c.tournamentId} className="flex items-center justify-between gap-2 border-b border-line-soft py-1.5">
-              <div className="min-w-0">
-                <span className="text-ink-muted text-xs mr-2">{dateLabel(c.date)}</span>
-                <span className="font-medium">{t.name}</span>
-                <span className="text-ink-dim text-xs"> · {t.city}</span>
-                {' '}<Badge tone={t.category === 'grand_slam' ? 'gold' : 'soft'}>{categoryLabel(t.category)}</Badge>
-                {' '}<Badge tone={entry.status === 'main' ? 'ok' : entry.status === 'qualifying' ? 'brand' : 'soft'}>
-                  {entryLabel(entry.status, entry.wildcard)}
-                </Badge>
-                {defending > 0 && <Badge tone="warn">Difendi {defending} pt</Badge>}
-                {mandatory && <Badge tone="gold">Obbligatorio</Badge>}
-                {load && (
-                  <Badge tone={load.fatigueDelta > 6 ? 'bad' : load.fatigueDelta > 0 ? 'warn' : 'ok'}>
-                    {load.label} {load.fatigueDelta >= 0 ? '+' : ''}{load.fatigueDelta} fatica
-                  </Badge>
-                )}
-                {load && load.injuryChance >= 0.04 && <Badge tone="bad">Rischio {(load.injuryChance * 100).toFixed(0)}%</Badge>}
-                {me && <Badge tone={surfSkill >= 75 ? 'ok' : surfSkill >= 60 ? 'brand' : 'soft'}>{surfSkill} {surface}</Badge>}
-                <span className="text-[10px] text-ink-dim ml-1">
-                  {surface} · MD #{entry.directCutoff}
-                  {t.indoor ? ' · Indoor' : (getStoredConditions(save, t.id)?.label ? ` · ${getStoredConditions(save, t.id)!.label}` : '')}
-                </span>
+      <Card padded={false}>
+        <GameList
+          items={upcoming}
+          onActivate={(c) => {
+            const t = save.tennis!.tournaments.find(x => x.id === c.tournamentId);
+            if (t && me && !isMandatoryEntry(me, t)) togglePlay(c);
+          }}
+          renderItem={(c) => {
+            const t = save.tennis!.tournaments.find(x => x.id === c.tournamentId);
+            if (!t) return null;
+            const willPlay = !!save.flags['play_' + t.id];
+            const entry = describeEntry(save, t);
+            const surface = t.surface === 'clay' ? 'Terra' : t.surface === 'grass' ? 'Erba' : t.indoor ? 'Indoor' : 'Hard';
+            const blocked = entry.status === 'ineligible';
+            const defending = me?.pointsToDefend?.[t.id] ?? 0;
+            const mandatory = me ? isMandatoryEntry(me, t) : false;
+            const load = me ? previewTravel(save, t, c.date) : null;
+            const surfSkill = me ? (me.surface[t.surface] ?? 60) : 0;
+            const isTarget = me?.peak?.targetId === t.id;
+            const canPrepare = t.category === 'grand_slam' || t.category === 'atp1000';
+            return (
+              <div className={`flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-2.5 transition-colors ${willPlay ? 'bg-accent/5' : 'hover:bg-bg-elevated/40'}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[13px] font-bold tabular-nums text-ink-muted w-[4.6rem] shrink-0">{dateLabel(c.date)}</span>
+                    <span className={`font-medium truncate ${willPlay ? 'text-accent' : ''}`}>{t.name}</span>
+                    <span className="text-ink-dim text-xs"> · {t.city}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1 pl-[4.6rem]">
+                    <Badge tone={t.category === 'grand_slam' ? 'gold' : 'soft'}>{categoryLabel(t.category)}</Badge>
+                    <Badge tone={entry.status === 'main' ? 'ok' : entry.status === 'qualifying' ? 'brand' : 'soft'}>
+                      {entryLabel(entry.status, entry.wildcard)}
+                    </Badge>
+                    {defending > 0 && <Badge tone="warn">Difendi {defending} pt</Badge>}
+                    {mandatory && <Badge tone="gold">Obbligatorio</Badge>}
+                    {load && (
+                      <Badge tone={load.fatigueDelta > 6 ? 'bad' : load.fatigueDelta > 0 ? 'warn' : 'ok'}>
+                        {load.label} {load.fatigueDelta >= 0 ? '+' : ''}{load.fatigueDelta} fatica
+                      </Badge>
+                    )}
+                    {load && load.injuryChance >= 0.04 && <Badge tone="bad">Rischio {(load.injuryChance * 100).toFixed(0)}%</Badge>}
+                    {me && <Badge tone={surfSkill >= 75 ? 'ok' : surfSkill >= 60 ? 'brand' : 'soft'}>{surfSkill} {surface}</Badge>}
+                    <span className="text-[12px] text-ink-dim">
+                      MD #{entry.directCutoff}
+                      {t.indoor ? ' · Indoor' : (getStoredConditions(save, t.id)?.label ? ` · ${getStoredConditions(save, t.id)!.label}` : '')}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {canPrepare && (
+                    <Button
+                      variant={isTarget ? 'primary' : 'subtle'}
+                      disabled={blocked}
+                      className="shrink-0"
+                      title={isTarget ? 'Rimuovi obiettivo di picco' : 'Punta a questo evento: costruisci il picco di forma'}
+                      onClick={() => updateActive((s: Save) => setPeakTarget(s, isTarget ? null : t.id))}
+                    >
+                      {isTarget ? '🎯 Obiettivo' : '🎯 Prepara'}
+                    </Button>
+                  )}
+                  <Button
+                    variant={willPlay ? 'primary' : 'subtle'}
+                    disabled={blocked || mandatory}
+                    className="shrink-0"
+                    onClick={() => togglePlay(c)}
+                  >
+                    {blocked ? 'Fuori' : mandatory ? 'Obbligatorio' : willPlay ? 'Iscritto' : 'Iscriviti'}
+                  </Button>
+                </div>
               </div>
-              <Button
-                variant={willPlay ? 'primary' : 'subtle'}
-                disabled={blocked || mandatory}
-                onClick={() => updateActive((s: Save) => {
-                  const next = !s.flags['play_' + t.id];
-                  const flags = { ...(s.flags ?? {}), ['play_' + t.id]: next };
-                  if (next) {
-                    for (const other of tournamentsOnDate(s, c.date)) {
-                      if (other.id !== t.id) flags['play_' + other.id] = false;
-                    }
-                  }
-                  s.flags = flags;
-                })}
-              >
-                {blocked ? 'Fuori' : mandatory ? 'Obbligatorio' : willPlay ? 'Iscritto' : 'Iscriviti'}
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
+            );
+          }}
+        />
+      </Card>
+    </div>
   );
 }
 
@@ -2810,12 +3783,26 @@ function TournamentsSection({ save }: { save: Save }) {
   if (save.sport !== 'tennis') return null;
   const recent = save.news.filter(n => n.sport === 'tennis' && n.headline.endsWith('!')).slice(0, 30);
   return (
-    <Card title="Risultati tornei">
-      <ul className="space-y-1 text-sm">
-        {recent.length === 0 && <EmptyState title="Nessun risultato ancora." />}
-        {recent.map((n, i) => <li key={n.id} className="flex items-center justify-between border-b border-line-soft py-1"><span className="flex-1">{n.headline}</span><span className="text-xs text-ink-muted">{dateLabel(n.date)}</span></li>)}
-      </ul>
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Circuito"
+        title="Risultati tornei"
+        subtitle="I vincitori di ogni evento: il circuito vive anche quando non giochi tu."
+        stats={[{ label: 'Eventi chiusi', value: recent.length, accent: 'brand' }]}
+      />
+      <Card padded={false}>
+        <ul>
+          {recent.length === 0 && <EmptyState title="Nessun risultato ancora" hint="I tornei si chiudono settimanalmente: torna quando il circuito gira." />}
+          {recent.map((n, i) => (
+            <li key={n.id} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40 transition-colors">
+              <span className="flex-1 min-w-0 truncate text-sm text-slate-200">{n.headline.replace(/!$/, '')}</span>
+              <Badge tone="gold">🏆</Badge>
+              <span className="text-xs text-ink-muted tabular-nums shrink-0">{dateLabel(n.date)}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
   );
 }
 
@@ -2826,24 +3813,56 @@ function DriversSection({ save }: { save: Save }) {
   if (save.sport !== 'f1') return null;
   const team = useTeam(save);
   if (!team) return <EmptyState title="Sezione disponibile solo come Team Principal" />;
+  const driversStand = championshipDriverStandings(save);
   return (
-    <Card title={`Piloti · ${team.name}`}>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {team.drivers.map(d => (
-          <div key={d.id} className="card-soft p-3">
-            <div className="flex items-center gap-3 mb-2"><Avatar seed={d.id} label={d.firstName[0] + d.lastName[0]} size={44} /><div><div className="font-semibold">{d.firstName} {d.lastName}</div><div className="text-xs text-ink-muted">#{d.number} · {countryName(d.nationality)}</div></div></div>
-            <div className="grid grid-cols-3 gap-2 mt-2">
-              <Stat label="Punti" value={d.seasonStats.points} accent="brand" />
-              <Stat label="Vittorie" value={d.seasonStats.wins} accent="gold" />
-              <Stat label="Podi" value={d.seasonStats.podiums} />
-              <Stat label="Reputazione" value={d.reputation} />
-              <Stat label="Forma" value={d.form > 0 ? `+${d.form}` : d.form} />
-              <Stat label="Contratto fino" value={d.contractUntil} />
-            </div>
-          </div>
-        ))}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Scuderia"
+        title={`Piloti · ${team.name}`}
+        subtitle="I due sedili della tua scuderia: forma, reputazione e scadenza contratti."
+        stats={[
+          { label: 'Punti squadra', value: championshipConstructorStandings(save).find(c => c.team.id === team.id)?.points ?? 0, accent: 'brand' },
+          { label: 'Budget', value: `${team.budget}M`, accent: 'ok' },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {team.drivers.map(d => {
+          const pos = driversStand.findIndex(x => x.driver.id === d.id) + 1;
+          const pts = driversStand.find(x => x.driver.id === d.id)?.points ?? 0;
+          const mine = d.id === save.controlledAthleteId;
+          return (
+            <Card
+              key={d.id}
+              kicker={mine ? 'Il tuo sedile' : 'Sedile 2'}
+              title={`#${d.number} ${d.firstName} ${d.lastName}`}
+              subtitle={`${countryName(d.nationality)} · ${ageAt(d.birthDate, save.world.date)}a · ${careerPhase(ageAt(d.birthDate, save.world.date), 'f1')}`}
+              actions={mine ? <Badge tone="brand">Tu</Badge> : undefined}
+            >
+              <div className="flex items-center gap-3 mb-3">
+                <Avatar seed={d.id} label={d.firstName[0] + d.lastName[0]} size={48} />
+                <div className="min-w-0">
+                  <div className="text-[12px] font-black uppercase tracking-[0.14em] text-ink-dim">Campionato</div>
+                  <div className="display text-2xl font-black tabular-nums" style={{ color: team.color }}>
+                    #{pos || '—'}
+                    <span className="text-sm text-ink-muted ml-1.5">{pts} pt</span>
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Stat label="Punti" value={d.seasonStats.points} accent="brand" />
+                <Stat label="Vittorie" value={d.seasonStats.wins} accent="gold" />
+                <Stat label="Podi" value={d.seasonStats.podiums} />
+                <Stat label="Pole" value={d.seasonStats.poles} />
+                <Stat label="Reputazione" value={d.reputation} />
+                <Stat label="Forma" value={d.form > 0 ? `+${d.form}` : d.form} accent={d.form > 0 ? 'ok' : d.form < 0 ? 'bad' : 'brand'} />
+                <Stat label="Contratto fino" value={d.contractUntil} />
+                <Stat label="Morale" value={Math.round(d.morale)} />
+              </div>
+            </Card>
+          );
+        })}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -2860,56 +3879,73 @@ function PowerUnitSection({ save, updateActive }: { save: Save; updateActive: (m
   const circuit = nextCal ? save.f1.circuits.find(c => c.id === nextCal.circuitId) : undefined;
   const parts: PuPart[] = ['ice', 'ers', 'gearbox'];
   return (
-    <div className="space-y-4">
-      <Card
+    <div className="space-y-4 flex-1 flex flex-col min-h-0">
+      <PageHeader
+        kicker="Scuderia"
         title="Allocazione elementi"
-        subtitle="4 ICE · 2 ERS · 4 cambi. Oltre la quota: +10 / +5 / +5 in griglia al prossimo via."
-      >
-        {circuit && (
-          <p className="text-xs text-ink-muted mb-3">
-            Prossimo: {officialGpName(circuit)} · sorpassi {circuit.overtaking}/100
-            {circuit.overtaking >= 62 ? ' — recupero da fondo griglia più realistico.' : ' — pista stretta, meglio non prendere penalità.'}
-          </p>
-        )}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {drivers.map(d => {
-            const pu = ensureDriverPu(save, d.id);
-            return (
-              <div key={d.id} className="card-soft p-3 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold">{d.firstName} {d.lastName}</div>
-                    <div className="text-[11px] text-ink-muted">#{d.number}</div>
-                  </div>
-                  {pu.pendingGrid > 0
-                    ? <Badge tone="warn">Griglia +{pu.pendingGrid}</Badge>
-                    : <Badge tone="ok">In quota</Badge>}
-                </div>
+        subtitle="4 ICE · 2 ERS · 4 cambi. Montare oltre la quota costa penalità in griglia al prossimo via."
+        stats={drivers.length === 1 ? [
+          { label: 'Pilota', value: `${drivers[0].firstName[0]}. ${drivers[0].lastName}` },
+          { label: 'Griglia pend.', value: `+${ensureDriverPu(save, drivers[0].id).pendingGrid}`, accent: ensureDriverPu(save, drivers[0].id).pendingGrid > 0 ? 'warn' : 'ok' },
+        ] : undefined}
+      />
+      {circuit && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          <div className="lg:col-span-2 rounded-xl border border-line-soft bg-bg-card px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-black uppercase tracking-[0.16em] text-accent">Prossimo GP</div>
+              <div className="font-black text-ink leading-tight">{officialGpName(circuit)}</div>
+              <div className="text-xs text-ink-muted">Sorpassi {circuit.overtaking}/100 · {circuit.overtaking >= 62 ? 'Recupero da fondo più realistico' : 'Pista stretta, evita penalità'}</div>
+            </div>
+            <Badge tone={circuit.overtaking >= 62 ? 'ok' : 'warn'}>{circuit.overtaking >= 62 ? 'Sorpasso facile' : 'Sorpasso difficile'}</Badge>
+          </div>
+          <div className="rounded-xl border border-line-soft bg-bg-card px-4 py-3 flex flex-col items-center justify-center text-center">
+            <div className="text-[11px] font-black uppercase tracking-[0.14em] text-ink-dim">Quota FIA</div>
+            <div className="display text-lg font-black text-ink leading-none mt-1">4 ICE · 2 ERS · 4 cambi</div>
+            <div className="text-xs text-ink-muted mt-1">Oltre quota = penalità in griglia</div>
+          </div>
+        </div>
+      )}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1">
+        {drivers.map(d => {
+          const pu = ensureDriverPu(save, d.id);
+          const mine = d.id === save.controlledAthleteId;
+          return (
+            <Card
+              key={d.id}
+              kicker={mine ? 'Il tuo sedile' : 'Sedile 2'}
+              title={`${d.firstName} ${d.lastName}`}
+              subtitle={`#${d.number}`}
+              actions={pu.pendingGrid > 0 ? <Badge tone="warn">Griglia +{pu.pendingGrid}</Badge> : <Badge tone="ok">In quota</Badge>}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {parts.map(part => {
                   const slot = pu[part];
                   const over = slot.used >= slot.quota;
                   const pct = Math.min(100, (slot.used / slot.quota) * 100);
                   return (
-                    <div key={part}>
-                      <div className="flex justify-between text-[11px] mb-0.5">
-                        <span className="font-bold uppercase tracking-wider text-ink-dim">{puLabel(part)}</span>
-                        <span className="tabular-nums">{slot.used}/{slot.quota} · {slot.mileage} GP sul pezzo</span>
+                    <div key={part} className="flex flex-col">
+                      <div className="flex justify-between text-[12px] mb-1">
+                        <span className="font-black uppercase tracking-wider text-ink-dim">{puLabel(part)}</span>
+                        <span className="tabular-nums text-ink-muted text-[11px]">{slot.used}/{slot.quota}</span>
                       </div>
-                      <ProgressBar value={pct} className="mb-1.5" />
+                      <div className="text-[11px] text-ink-muted mb-1 tabular-nums">{slot.mileage} GP sul pezzo</div>
+                      <ProgressBar value={pct} accent={over ? 'bad' : 'brand'} className="mb-2" />
                       <Button
                         variant={over ? 'subtle' : 'primary'}
+                        className="mt-auto w-full"
                         onClick={() => updateActive(s => { fitPart(s, d.id, part); })}
                       >
-                        Monta {puLabel(part)}{over ? ' (+penalità)' : ''}
+                        Monta {puLabel(part)}{over ? ' (+pen.)' : ''}
                       </Button>
                     </div>
                   );
                 })}
               </div>
-            );
-          })}
-        </div>
-      </Card>
+            </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -2919,12 +3955,41 @@ function CarSection({ save }: { save: Save }) {
   const team = useTeam(save);
   if (!team) return null;
   return (
-    <Card title={`Monoposto · ${team.name}`}>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Stat label="Performance" value={team.car.performance} accent="brand" />
-        {Object.entries(team.car).filter(([k]) => k !== 'performance').map(([k, v]) => <Stat label={skillLabelKey[k] ?? k} value={v as number} />)}
-      </div>
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Scuderia"
+        title={`Monoposto · ${team.name}`}
+        subtitle="Il pacchetto tecnico: ogni area incide su passo gara, qualifica e affidabilità."
+        stats={[
+          { label: 'Performance', value: team.car.performance, accent: 'brand' },
+          { label: 'Budget R&D', value: `${team.budget}M` },
+        ]}
+      />
+      <Card padded={false}>
+        <div className="grid grid-cols-2 sm:grid-cols-4">
+          {Object.entries(team.car).map(([k, v]) => (
+            <div key={k} className="px-4 py-3.5 border-b border-r border-line-soft">
+              <div className="text-[12px] font-bold uppercase tracking-[0.12em] text-ink-dim">
+                {k === 'performance' ? 'Performance' : skillLabelKey[k] ?? k}
+              </div>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span className={`display text-2xl font-black tabular-nums ${k === 'performance' ? 'text-accent' : 'text-slate-100'}`}>{v as number}</span>
+                <span className="text-[12px] text-ink-dim">/100</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-bg-sunken overflow-hidden mt-2">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, v as number)}%`,
+                    background: k === 'performance' ? 'rgb(var(--acc))' : '#334155',
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
   );
 }
 
@@ -2934,40 +3999,52 @@ function RndSection({ save, updateActive }: { save: Save; updateActive: (m: (s: 
   const queue = team.upgradeQueue ?? [];
   const active = queue.filter(u => !u.completed);
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <Card title="Ricerca & Sviluppo" subtitle={`Budget: ${formatMln(team.budget)} mln · coda max 3`} className="lg:col-span-2">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {UPGRADE_CATALOG.map(u => (
-            <div key={u.area} className="card-soft p-3">
-              <div className="text-sm font-medium capitalize mb-1">{labelCarArea(u.area)}</div>
-              <div className="text-xs text-ink-muted">+{u.gain} · {u.weeks} sett · rischio {Math.round(u.risk * 100)}%</div>
-              <div className="text-xs text-ink-muted mb-3">Costo {u.costMillions} mln</div>
-              <Button onClick={() => updateActive((s: Save) => {
-                const t = s.f1!.teams.find(x => x.id === team.id)!;
-                if (!t.upgradeQueue) t.upgradeQueue = [];
-                enqueueUpgrade(t, u.area, s);
-              })} disabled={team.budget < u.costMillions || active.length >= 3}>In coda</Button>
-            </div>
-          ))}
-        </div>
-      </Card>
-      <Card title="Coda sviluppo" subtitle={`${active.length} in corso`}>
-        {active.length === 0 ? <EmptyState title="Nessun upgrade in coda" hint="Avvia uno sviluppo: ci vogliono settimane e può fallire." /> : (
-          <ul className="space-y-2 text-sm">
-            {active.map(u => (
-              <li key={u.id} className="border-b border-line-soft pb-2">
-                <div className="font-medium">{u.name}</div>
-                <div className="text-xs text-ink-muted">Da {u.startedOn ? dateLabel(u.startedOn) : '—'} · {u.weeks} settimane · rischio {Math.round(u.risk * 100)}%</div>
-                <ProgressBar value={40} className="mt-1" />
-              </li>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Sviluppo"
+        title="Ricerca & Sviluppo"
+        subtitle="Gli upgrade maturano in settimane e possono fallire: scegli dove investire il budget."
+        stats={[
+          { label: 'Budget', value: `${team.budget}M`, accent: 'brand' },
+          { label: 'In coda', value: `${active.length}/3` },
+          { label: 'Perf. auto', value: team.car.performance, accent: 'ok' },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card title="Catalogo sviluppo" subtitle="Coda massima 3 progetti" className="lg:col-span-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {UPGRADE_CATALOG.map(u => (
+              <div key={u.area} className="card-soft p-3 flex flex-col">
+                <div className="text-sm font-medium capitalize mb-1">{labelCarArea(u.area)}</div>
+                <div className="text-xs text-ink-muted">+{u.gain} · {u.weeks} sett · rischio {Math.round(u.risk * 100)}%</div>
+                <div className="text-xs text-ink-muted mb-3">Costo {u.costMillions} mln</div>
+                <Button className="mt-auto" onClick={() => updateActive((s: Save) => {
+                  const t = s.f1!.teams.find(x => x.id === team.id)!;
+                  if (!t.upgradeQueue) t.upgradeQueue = [];
+                  enqueueUpgrade(t, u.area, s);
+                })} disabled={team.budget < u.costMillions || active.length >= 3}>In coda</Button>
+              </div>
             ))}
-          </ul>
-        )}
-        <div className="mt-4">
-          <SectionTitle>Performance auto</SectionTitle>
-          <Stat label="Overall" value={team.car.performance} accent="brand" />
-        </div>
-      </Card>
+          </div>
+        </Card>
+        <Card title="Coda sviluppo" subtitle={`${active.length} in corso`} padded={false}>
+          {active.length === 0 ? <EmptyState title="Nessun upgrade in coda" hint="Avvia uno sviluppo: ci vogliono settimane e può fallire." /> : (
+            <ul className="px-4 py-2 space-y-3">
+              {active.map(u => (
+                <li key={u.id} className="border-b border-line-soft last:border-0 pb-3 last:pb-0">
+                  <div className="font-medium">{u.name}</div>
+                  <div className="text-xs text-ink-muted">Da {u.startedOn ? dateLabel(u.startedOn) : '—'} · {u.weeks} settimane · rischio {Math.round(u.risk * 100)}%</div>
+                  <ProgressBar value={40} className="mt-1.5" />
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="px-4 pb-4 pt-1">
+            <SectionTitle>Performance auto</SectionTitle>
+            <Stat label="Overall" value={team.car.performance} accent="brand" />
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -2979,44 +4056,103 @@ function labelCarArea(k: string): string {
 function FacilitiesSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   if (save.sport !== 'f1') return null;
   const team = useTeam(save)!;
+  const maxed = team.facilities.filter(f => f.level >= 5).length;
   return (
-    <Card title="Strutture" subtitle="Investi nella capacità della tua struttura">
-      <ul className="space-y-2 text-sm">
-        {team.facilities.map(f => (
-          <li key={f.id} className="flex items-center justify-between border-b border-line-soft py-1.5">
-            <div><div className="font-medium">{f.name}</div><div className="text-xs text-ink-muted">Livello {f.level} · {f.upgradeCost} mln</div></div>
-            <Button onClick={() => updateActive((s: Save) => {
-              const t = s.f1!.teams.find(x => x.id === team.id)!;
-              const fa = t.facilities.find(x => x.id === f.id)!;
-              if (t.budget < fa.upgradeCost || fa.level >= 5) return;
-              t.budget -= fa.upgradeCost;
-              fa.level = clamp(fa.level + 1, 1, 5);
-              fa.upgradeCost = Math.round(fa.upgradeCost * 1.6);
-            })} disabled={team.budget < f.upgradeCost || f.level >= 5}>Potenzia</Button>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Scuderia"
+        title="Strutture"
+        subtitle="Galleria del vento, banchi prova e simulatore: ogni livello alza la capacità di sviluppo."
+        stats={[
+          { label: 'Budget', value: `${team.budget}M`, accent: 'brand' },
+          { label: 'Strutture', value: team.facilities.length },
+          { label: 'Al max', value: maxed, accent: maxed > 0 ? 'ok' : 'ink' },
+        ]}
+      />
+      <Card padded={false}>
+        <GameList
+          items={team.facilities}
+          onActivate={(f) => updateActive((s: Save) => {
+            const t = s.f1!.teams.find(x => x.id === team.id)!;
+            const fa = t.facilities.find(x => x.id === f.id)!;
+            if (t.budget < fa.upgradeCost || fa.level >= 5) return;
+            t.budget -= fa.upgradeCost;
+            fa.level = clamp(fa.level + 1, 1, 5);
+            fa.upgradeCost = Math.round(fa.upgradeCost * 1.6);
+          })}
+          renderItem={(f) => (
+            <div className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-3 hover:bg-bg-elevated/40 transition-colors">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{f.name}</span>
+                  <Badge tone={f.level >= 4 ? 'ok' : f.level >= 2 ? 'brand' : 'soft'}>Liv. {f.level}/5</Badge>
+                </div>
+                <div className="text-xs text-ink-muted mt-0.5">Upgrade {f.upgradeCost} mln</div>
+                <ProgressBar value={f.level * 20} className="mt-1.5 max-w-xs" />
+              </div>
+              <Button onClick={() => updateActive((s: Save) => {
+                const t = s.f1!.teams.find(x => x.id === team.id)!;
+                const fa = t.facilities.find(x => x.id === f.id)!;
+                if (t.budget < fa.upgradeCost || fa.level >= 5) return;
+                t.budget -= fa.upgradeCost;
+                fa.level = clamp(fa.level + 1, 1, 5);
+                fa.upgradeCost = Math.round(fa.upgradeCost * 1.6);
+              })} disabled={team.budget < f.upgradeCost || f.level >= 5}>Potenzia</Button>
+            </div>
+          )}
+        />
+      </Card>
+    </div>
   );
 }
 
 function ResultsSection({ save }: { save: Save }) {
   if (save.sport !== 'f1') return null;
+  const myTeam = useTeam(save);
   return (
-    <Card title="Risultati GP">
-      <ul className="space-y-3 text-sm">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Mondiale"
+        title="Risultati GP"
+        subtitle={`${save.f1!.results.length} gran premi disputati`}
+        stats={myTeam ? [
+          { label: 'Punti team', value: championshipConstructorStandings(save).find(c => c.team.id === myTeam.id)?.points ?? 0, accent: 'brand' },
+        ] : undefined}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {save.f1!.results.slice(0, 10).map(r => {
           const cir = save.f1!.circuits.find(c => c.id === r.circuitId)!;
-          return <li key={r.round + '/' + r.circuitId} className="border-b border-line-soft pb-2">
-            <div className="font-medium mb-1">R{r.round} · {officialGpName(cir)} · {dateLabel(r.date)}</div>
-            <ol className="space-y-0.5 pl-3">
-              {r.finishers.slice(0, 10).map(f => <li key={f.driverId} className="flex justify-between"><span>{f.pos}. {save.f1!.teams.flatMap(t => t.drivers).find(d => d.id === f.driverId)?.lastName ?? '?'}</span><Badge tone={f.points > 0 ? 'brand' : 'soft'}>{f.points > 0 ? `${f.points} pt` : '—'}</Badge></li>)}
-            </ol>
-          </li>;
+          return (
+            <Card
+              key={r.round + '/' + r.circuitId}
+              kicker={`Round ${r.round}`}
+              title={officialGpName(cir)}
+              subtitle={`${dateLabel(r.date)} · ${countryName(cir.country)}`}
+              padded={false}
+            >
+              <ol className="px-4 py-2">
+                {r.finishers.slice(0, 10).map(f => {
+                  const d = save.f1!.teams.flatMap(t => t.drivers).find(x => x.id === f.driverId);
+                  const team = save.f1!.teams.find(t => t.drivers.some(x => x.id === f.driverId));
+                  const mine = f.driverId === save.controlledAthleteId || team?.id === myTeam?.id;
+                  return (
+                    <li key={f.driverId} className={`flex items-center gap-2.5 border-b border-line-soft last:border-0 py-1.5 ${mine ? 'bg-accent/5' : ''}`}>
+                      <span className={`w-6 text-center text-[13px] font-black tabular-nums ${f.pos === 1 ? 'text-gold' : mine ? 'text-accent' : 'text-ink-dim'}`}>
+                        {f.pos}
+                      </span>
+                      <span className="w-1.5 h-4 rounded-sm shrink-0" style={{ background: team?.color ?? '#334155' }} />
+                      <span className={`flex-1 truncate text-sm ${mine ? 'font-semibold' : ''}`}>{d?.firstName[0]}. {d?.lastName ?? '?'}</span>
+                      <Badge tone={f.points > 0 ? 'brand' : 'soft'}>{f.points > 0 ? `${f.points} pt` : '—'}</Badge>
+                    </li>
+                  );
+                })}
+              </ol>
+            </Card>
+          );
         })}
-        {save.f1!.results.length === 0 && <EmptyState title="Nessun GP ancora disputato." />}
-      </ul>
-    </Card>
+        {save.f1!.results.length === 0 && <Card className="lg:col-span-2"><EmptyState title="Nessun GP ancora disputato" hint="Apri il Race Weekend per correre il primo gran premio." /></Card>}
+      </div>
+    </div>
   );
 }
 
@@ -3025,27 +4161,59 @@ function MarketSection({ save, updateActive }: { save: Save; updateActive: (m: (
   const team = useTeam(save)!;
   const drivers = save.f1!.freeAgentDrivers.slice().sort((a, b) => b.skills.pureSpeed - a.skills.pureSpeed);
   return (
-    <Card title="Mercato piloti" subtitle="Sostituisci un pilota della tua scuderia">
-      <ul className="space-y-1 text-sm">
-        {drivers.slice(0, 30).map(d => (
-          <li key={d.id} className="flex items-center justify-between border-b border-line-soft py-1.5">
-            <span>{d.firstName} {d.lastName} · {countryName(d.nationality)}</span>
-            <Button onClick={() => updateActive((s: Save) => {
-              const t = s.f1!.teams.find(x => x.id === team.id)!;
-              const idx = s.f1!.freeAgentDrivers.findIndex(x => x.id === d.id);
-              if (idx < 0) return;
-              const dropped = t.drivers[1];
-              s.f1!.freeAgentDrivers[idx];
-              const newDriver = s.f1!.freeAgentDrivers[idx];
-              s.f1!.freeAgentDrivers.splice(idx, 1);
-              s.f1!.freeAgentDrivers.unshift(dropped);
-              t.drivers[1] = newDriver;
-              t.driverIds[1] = newDriver.id;
-            })}>Scambia</Button>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Silly season"
+        title="Mercato piloti"
+        subtitle="Sostituisci il secondo sedile con un free agent. Il primo pilota è il tuo punto fermo."
+        stats={[
+          { label: 'Free agent', value: save.f1!.freeAgentDrivers.length },
+          { label: 'Budget', value: `${team.budget}M`, accent: 'brand' },
+        ]}
+      />
+      <Card padded={false}>
+        <GameList
+          items={drivers}
+          onActivate={(d) => updateActive((s: Save) => {
+            const t = s.f1!.teams.find(x => x.id === team.id)!;
+            const idx = s.f1!.freeAgentDrivers.findIndex(x => x.id === d.id);
+            if (idx < 0) return;
+            const dropped = t.drivers[1];
+            const newDriver = s.f1!.freeAgentDrivers[idx];
+            s.f1!.freeAgentDrivers.splice(idx, 1);
+            s.f1!.freeAgentDrivers.unshift(dropped);
+            t.drivers[1] = newDriver;
+            t.driverIds[1] = newDriver.id;
+          })}
+          renderItem={(d) => (
+            <div className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40 transition-colors">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Avatar seed={d.id} label={d.firstName[0] + d.lastName[0]} size={30} />
+                <div className="min-w-0">
+                  <div className="font-medium truncate">#{d.number} {d.firstName} {d.lastName}</div>
+                  <div className="text-xs text-ink-muted">{countryName(d.nationality)} · {ageAt(d.birthDate, save.world.date)}a · rep {d.reputation}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Badge tone="brand">Vel {d.skills.pureSpeed}</Badge>
+                <Badge tone="soft">Gara {d.skills.race}</Badge>
+                <Button onClick={() => updateActive((s: Save) => {
+                  const t = s.f1!.teams.find(x => x.id === team.id)!;
+                  const idx = s.f1!.freeAgentDrivers.findIndex(x => x.id === d.id);
+                  if (idx < 0) return;
+                  const dropped = t.drivers[1];
+                  const newDriver = s.f1!.freeAgentDrivers[idx];
+                  s.f1!.freeAgentDrivers.splice(idx, 1);
+                  s.f1!.freeAgentDrivers.unshift(dropped);
+                  t.drivers[1] = newDriver;
+                  t.driverIds[1] = newDriver.id;
+                })}>Scambia</Button>
+              </div>
+            </div>
+          )}
+        />
+      </Card>
+    </div>
   );
 }
 
@@ -3055,58 +4223,69 @@ function MarketSection({ save, updateActive }: { save: Save; updateActive: (m: (
 function SettingsSection({ save, updateActive, setTab }: { save: Save; updateActive: (m: (s: Save) => void) => void; setTab?: (id: string) => void }) {
   const setPreset = (preset: DifficultyPreset) => updateActive((s: Save) => { s.settings.difficulty = preset; s.settings.cfg = defaultPreset(preset); });
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Impostazioni carriera" subtitle="Difficoltà e bilanciamento di questo salvataggio">
-        <div className="flex flex-wrap gap-2 mb-3">
-          {(['Arcade','Normale','Realistico','Hardcore'] as const).map(p => <Button key={p} variant={save.settings.difficulty === p ? 'primary' : 'subtle'} onClick={() => setPreset(p)}>{p}</Button>)}
-        </div>
-        <dl className="text-sm">
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Casualità</dt><dd>{Math.round(save.settings.cfg.randomness * 100)}%</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">IA skill</dt><dd>{Math.round(save.settings.cfg.aiSkill * 100)}%</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Frequenza infortuni</dt><dd>{save.settings.cfg.injuryFrequency.toFixed(2)}x</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Crescita giovani</dt><dd>{save.settings.cfg.youthGrowth.toFixed(2)}x</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Frequenza trasferimenti</dt><dd>{save.settings.cfg.transferFrequency.toFixed(2)}x</dd></div>
-          <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Versione save</dt><dd>{save.version}</dd></div>
-        </dl>
-      </Card>
-      <Card title="Import / Export / Share" subtitle="Backup e carta carriera">
-        <p className="text-sm text-ink-muted mb-3">Esporta il save completo, oppure una share card leggera da condividere.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => exportSaveToFile(save)}>Esporta save JSON</Button>
-          <Button variant="subtle" onClick={() => downloadShareCard(save)}>Share card JSON</Button>
-          <Button variant="ghost" onClick={() => {
-            const t = shareCardText(save);
-            void navigator.clipboard?.writeText(t);
-          }}>Copia testo share</Button>
-        </div>
-        <pre className="mt-3 text-[10px] text-ink-dim whitespace-pre-wrap bg-bg-elevated rounded-lg p-2 max-h-32 overflow-y-auto">{shareCardText(save)}</pre>
-        <div className="mt-2 text-xs text-ink-dim">ID: {save.id}</div>
-      </Card>
-      {setTab && (
-        <Card title="Archivio e ufficio" subtitle="Sezioni spostate dal menu principale" className="lg:col-span-2">
-          <div className="flex flex-wrap gap-2">
-            {[
-              ['clubfacilities', 'Infrastrutture'],
-              ['teamtalk', 'Discorso pre-gara'],
-              ['press', 'Stampa'],
-              ['jobs', 'Mercato lavoro'],
-              ['story', 'Archi'],
-              ['power', 'Power Rank'],
-              ['matchreport', 'Cronache'],
-              ['highlights', 'Highlight'],
-              ['records', 'Record'],
-              ['awards', 'Premi'],
-              ['achievements', 'Achievement'],
-              ['history', 'Storico'],
-              ['sponsors', 'Sponsor'],
-              ['notifications', 'Notifiche'],
-              ['calendar', 'Calendario'],
-            ].map(([id, label]) => (
-              <Button key={id} variant="subtle" onClick={() => setTab(id)}>{label}</Button>
-            ))}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Sistema"
+        title="Impostazioni carriera"
+        subtitle="Difficoltà di questo salvataggio, backup JSON e sezioni dell'ufficio."
+        stats={[
+          { label: 'Difficoltà', value: save.settings.difficulty, accent: 'brand' },
+          { label: 'Stagione', value: save.world.season },
+          { label: 'Versione save', value: save.version },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Bilanciamento" subtitle="Difficoltà e parametri di questo salvataggio">
+          <div className="flex flex-wrap gap-2 mb-3">
+            {(['Arcade','Normale','Realistico','Hardcore'] as const).map(p => <Button key={p} variant={save.settings.difficulty === p ? 'primary' : 'subtle'} onClick={() => setPreset(p)}>{p}</Button>)}
           </div>
+          <dl className="text-sm">
+            <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Casualità</dt><dd>{Math.round(save.settings.cfg.randomness * 100)}%</dd></div>
+            <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">IA skill</dt><dd>{Math.round(save.settings.cfg.aiSkill * 100)}%</dd></div>
+            <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Frequenza infortuni</dt><dd>{save.settings.cfg.injuryFrequency.toFixed(2)}x</dd></div>
+            <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Crescita giovani</dt><dd>{save.settings.cfg.youthGrowth.toFixed(2)}x</dd></div>
+            <div className="flex justify-between border-b border-line-soft py-1.5"><dt className="text-ink-muted">Frequenza trasferimenti</dt><dd>{save.settings.cfg.transferFrequency.toFixed(2)}x</dd></div>
+          </dl>
         </Card>
-      )}
+        <Card title="Import / Export / Share" subtitle="Backup e carta carriera">
+          <p className="text-sm text-ink-muted mb-3">Esporta il save completo, oppure una share card leggera da condividere.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => exportSaveToFile(save)}>Esporta save JSON</Button>
+            <Button variant="subtle" onClick={() => downloadShareCard(save)}>Share card JSON</Button>
+            <Button variant="ghost" onClick={() => {
+              const t = shareCardText(save);
+              void navigator.clipboard?.writeText(t);
+            }}>Copia testo share</Button>
+          </div>
+          <pre className="mt-3 text-[12px] text-ink-dim whitespace-pre-wrap bg-bg-elevated rounded-lg p-2 max-h-32 overflow-y-auto">{shareCardText(save)}</pre>
+          <div className="mt-2 text-xs text-ink-dim">ID: {save.id}</div>
+        </Card>
+        {setTab && (
+          <Card title="Archivio e ufficio" subtitle="Sezioni spostate dal menu principale" className="lg:col-span-2">
+            <div className="flex flex-wrap gap-2">
+              {[
+                ['clubfacilities', 'Infrastrutture'],
+                ['teamtalk', 'Discorso pre-gara'],
+                ['press', 'Stampa'],
+                ['jobs', 'Mercato lavoro'],
+                ['story', 'Archi'],
+                ['power', 'Power Rank'],
+                ['matchreport', 'Cronache'],
+                ['highlights', 'Highlight'],
+                ['records', 'Record'],
+                ['awards', 'Premi'],
+                ['achievements', 'Achievement'],
+                ['history', 'Storico'],
+                ['sponsors', 'Sponsor'],
+                ['notifications', 'Notifiche'],
+                ['calendar', 'Calendario'],
+              ].map(([id, label]) => (
+                <Button key={id} variant="subtle" onClick={() => setTab(id)}>{label}</Button>
+              ))}
+            </div>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }
@@ -3117,66 +4296,96 @@ function SettingsSection({ save, updateActive, setTab }: { save: Save; updateAct
 function NotificationsSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const unread = save.notifications.filter(n => !n.read).length;
   return (
-    <Card title="Notifiche" subtitle={`${unread} non lette · ${save.notifications.length} totali`}
-      actions={
-        <div className="flex gap-2">
-          <Button variant="subtle" onClick={() => updateActive(s => { for (const n of s.notifications) n.read = true; })}>Segna tutte lette</Button>
-        </div>
-      }
-    >
-      {save.notifications.length === 0 ? <EmptyState title="Nessuna notifica" /> : (
-        <ul className="space-y-2">
-          {save.notifications.slice(0, 60).map(n => (
-            <li key={n.id} className={`flex items-start gap-3 border-b border-line-soft pb-2 ${n.read ? 'opacity-60' : ''}`}>
-              <Badge tone={n.category === 'important' || n.category === 'decision' ? 'warn' : n.category === 'injury' ? 'bad' : 'soft'}>{n.category}</Badge>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium">{n.title}</div>
-                {n.body && <div className="text-xs text-ink-muted">{n.body}</div>}
-                <div className="text-[10px] text-ink-dim mt-0.5">{dateLabel(n.date)}</div>
-              </div>
-              <div className="flex gap-1 shrink-0">
-                {!n.read && <Button variant="ghost" onClick={() => updateActive(s => { const x = s.notifications.find(y => y.id === n.id); if (x) x.read = true; })}>Letta</Button>}
-                <Button variant="ghost" onClick={() => updateActive(s => { s.notifications = s.notifications.filter(y => y.id !== n.id); })}>✕</Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Comunicazioni"
+        title="Notifiche"
+        subtitle="Contratti, mercato, infortuni e decisioni: tutto quello che ti aspetta."
+        stats={[
+          { label: 'Non lette', value: unread, accent: unread > 0 ? 'warn' : 'ok' },
+          { label: 'Totali', value: save.notifications.length },
+        ]}
+        actions={
+          <Button variant="subtle" onClick={() => updateActive(s => { for (const n of s.notifications) n.read = true; })}>
+            Segna tutte lette
+          </Button>
+        }
+      />
+      <Card padded={false}>
+        {save.notifications.length === 0 ? (
+          <EmptyState title="Nessuna notifica" hint="Avanza il tempo: le notifiche arrivano con eventi e scadenze." />
+        ) : (
+          <ul>
+            {save.notifications.slice(0, 60).map(n => (
+              <li key={n.id} className={`flex items-start gap-3 px-4 py-3 border-b border-line-soft last:border-0 transition-colors hover:bg-bg-elevated/40 ${n.read ? 'opacity-55' : ''}`}>
+                <div className="shrink-0 pt-0.5">
+                  <Badge tone={n.category === 'important' || n.category === 'decision' ? 'warn' : n.category === 'injury' ? 'bad' : n.category === 'contract' ? 'brand' : n.category === 'finance' ? 'ok' : 'soft'}>
+                    {n.category}
+                  </Badge>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold text-slate-100">{n.title}</div>
+                  {n.body && <div className="text-xs text-ink-muted mt-0.5 leading-relaxed">{n.body}</div>}
+                  <div className="text-[12px] text-ink-dim mt-1 tabular-nums">{dateLabel(n.date)}</div>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  {!n.read && <Button variant="ghost" onClick={() => updateActive(s => { const x = s.notifications.find(y => y.id === n.id); if (x) x.read = true; })}>Letta</Button>}
+                  <Button variant="ghost" onClick={() => updateActive(s => { s.notifications = s.notifications.filter(y => y.id !== n.id); })}>✕</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
   );
 }
 
 function RecordsSection({ save }: { save: Save }) {
   const records = listRecords(save);
   return (
-    <Card title="Hall of Fame · Record" subtitle="Record della carriera (persistenti nel salvataggio)">
-      {records.length === 0 ? <EmptyState title="Nessun record ancora" hint="Simula stagioni complete per popolare la hall of fame." /> : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="text-xs uppercase text-ink-muted border-b border-line">
-                <th className="text-left px-2 py-2">Record</th>
-                <th className="text-left px-2 py-2">Detentore</th>
-                <th className="px-2 py-2">Valore</th>
-                <th className="px-2 py-2">Stagione</th>
-                <th className="px-2 py-2">Data</th>
-              </tr>
-            </thead>
-            <tbody>
-              {records.map(r => (
-                <tr key={r.id} className="border-b border-line-soft">
-                  <td className="px-2 py-2 font-medium">{r.title}</td>
-                  <td className="px-2 py-2">{r.holder}</td>
-                  <td className="px-2 py-2 text-center"><Badge tone="gold">{r.value} {r.unit}</Badge></td>
-                  <td className="px-2 py-2 text-center text-ink-muted">{r.season}</td>
-                  <td className="px-2 py-2 text-center text-ink-muted">{dateLabel(r.date)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Hall of Fame"
+        title="Record"
+        subtitle="I primati della carriera, persistenti nel salvataggio. Il nº1 di ogni categoria è il detentore."
+        stats={[{ label: 'Record scritti', value: records.length, accent: 'gold' }]}
+      />
+      {records.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="Nessun record ancora"
+            hint="Simula stagioni complete per popolare la hall of fame: vittorie, punti, gol, podi e titoli."
+          />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {records.map((r, i) => (
+            <div
+              key={r.id}
+              className="card-soft p-4 relative overflow-hidden group hover:border-gold/40 transition-colors"
+            >
+              <div className="absolute right-3 top-3 display text-[32px] font-black text-white/5 group-hover:text-gold/15 transition-colors select-none">
+                #{i + 1}
+              </div>
+              <div className="flex items-center gap-2 mb-3">
+                <span className="h-8 w-8 rounded-lg bg-gold/12 border border-gold/30 grid place-items-center text-base shrink-0">🏆</span>
+                <span className="text-[12px] font-black uppercase tracking-[0.14em] text-gold">{r.title}</span>
+              </div>
+              <div className="display text-2xl font-black tabular-nums text-slate-50 leading-none">
+                {r.value.toLocaleString('it-IT')}
+                <span className="text-base text-ink-muted ml-1">{r.unit}</span>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="text-xs text-ink-muted truncate">{r.holder}</span>
+                <Badge tone="soft">S{r.season}</Badge>
+              </div>
+              <div className="text-[12px] text-ink-dim mt-1.5">{dateLabel(r.date)}</div>
+            </div>
+          ))}
         </div>
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -3184,91 +4393,143 @@ function AchievementsSection({ save }: { save: Save }) {
   const list = getAchievements(save);
   const unlocked = list.filter(a => a.unlockedAt).length;
   return (
-    <Card title="Achievement" subtitle={`${unlocked} / ${list.length} sbloccati`}>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {list.map(a => (
-          <div key={a.id} className={`card-soft p-3 ${a.unlockedAt ? '' : 'opacity-45'}`}>
-            <div className="text-2xl mb-1">{a.icon}</div>
-            <div className="font-semibold text-sm">{a.title}</div>
-            <div className="text-xs text-ink-muted mt-0.5">{a.description}</div>
-            {a.unlockedAt
-              ? <div className="text-[10px] text-ok mt-2">Sbloccato · {dateLabel(a.unlockedAt)} · S{a.season}</div>
-              : <div className="text-[10px] text-ink-dim mt-2">Bloccato</div>}
-          </div>
-        ))}
-      </div>
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Bacheca"
+        title="Achievement"
+        subtitle="Traguardi di carriera sbloccati giocando. Quelli ancora bloccati restano in ombra."
+        stats={[
+          { label: 'Sbloccati', value: unlocked, accent: 'ok' },
+          { label: 'Totali', value: list.length },
+          { label: 'Progresso', value: `${Math.round((unlocked / Math.max(1, list.length)) * 100)}%`, accent: 'gold' },
+        ]}
+      />
+      <Card padded={false}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+          {list.map(a => (
+            <div
+              key={a.id}
+              className={`relative p-4 border-b border-r border-line-soft transition-colors ${a.unlockedAt ? 'hover:bg-bg-elevated/40' : 'opacity-45'}`}
+            >
+              <div className="flex items-start gap-3">
+                <span
+                  className={`h-11 w-11 shrink-0 rounded-xl grid place-items-center text-xl border ${a.unlockedAt ? 'bg-gold/10 border-gold/35' : 'bg-bg-elevated border-line'}`}
+                >
+                  {a.unlockedAt ? a.icon : '🔒'}
+                </span>
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm text-slate-100">{a.title}</div>
+                  <div className="text-xs text-ink-muted mt-0.5 leading-snug">{a.description}</div>
+                  <div className="mt-2">
+                    {a.unlockedAt ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone="ok">Sbloccato</Badge>
+                        <span className="text-[12px] text-ink-dim tabular-nums">{dateLabel(a.unlockedAt)} · S{a.season}</span>
+                      </div>
+                    ) : (
+                      <span className="text-[12px] font-bold uppercase tracking-[0.14em] text-ink-dim">Bloccato</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
   );
 }
 
 function AwardsSection({ save }: { save: Save }) {
   const awards = getSeasonAwards(save);
   return (
-    <Card title="Premi di stagione" subtitle="Hall of fame dei riconoscimenti">
-      {awards.length === 0 ? <EmptyState title="Nessun premio ancora" hint="I premi si assegnano a fine stagione." /> : (
-        <ul className="space-y-2 text-sm">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Hall of Fame"
+        title="Premi di stagione"
+        subtitle="I riconoscimenti assegnati a fine stagione: miglior giocatore, capocannoniere, rookie e altro."
+        stats={[{ label: 'Premi assegnati', value: awards.length, accent: 'gold' }]}
+      />
+      {awards.length === 0 ? (
+        <Card>
+          <EmptyState title="Nessun premio ancora" hint="I premi si assegnano a fine stagione. Chiudi una stagione e torna qui." />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {awards.map(a => (
-            <li key={a.id} className="flex items-center justify-between border-b border-line-soft py-2 gap-3">
-              <div>
-                <div className="font-semibold">{a.title}</div>
-                <div className="text-xs text-ink-muted">{a.detail}</div>
+            <div key={a.id} className="card-soft p-4 relative overflow-hidden">
+              <div className="absolute left-0 top-4 bottom-4 w-[3px] rounded-full bg-gradient-to-b from-gold to-transparent" />
+              <div className="pl-3">
+                <div className="text-[12px] font-black uppercase tracking-[0.14em] text-gold mb-1.5">{a.title}</div>
+                <div className="text-sm font-semibold text-slate-100 truncate">{a.winner}</div>
+                <div className="text-xs text-ink-muted mt-0.5">{a.detail}</div>
+                <div className="mt-2.5 flex items-center justify-between">
+                  <Badge tone="soft">Stagione {a.season}</Badge>
+                  <span className="text-base">🎖</span>
+                </div>
               </div>
-              <div className="text-right shrink-0">
-                <div className="text-accent font-medium">{a.winner}</div>
-                <div className="text-[10px] text-ink-dim">Stagione {a.season}</div>
-              </div>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
-    </Card>
+    </div>
   );
 }
 
 function PressSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const pending = getPendingPress(save);
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Sala stampa" subtitle="Le tue risposte influenzano morale, reputazione e board"
-        actions={<Button variant="subtle" onClick={() => updateActive(s => {
-          s.flags._lastPressDay = -99;
-          queuePressConference(s, new Rng(`${s.id}:press:${s.world.dayIndex}`));
-        })}>Richiedi conferenza</Button>}
-      >
-        {!pending ? (
-          <EmptyState title="Nessuna conferenza in agenda" hint="Ne spuntano durante la stagione, oppure richiedine una." />
-        ) : (
-          <div className="space-y-3">
-            <div className="text-sm font-medium">{pending.question}</div>
-            <div className="grid gap-2">
-              {pending.options.map(o => (
-                <Button key={o.id} variant="subtle" className="justify-start text-left h-auto py-2" onClick={() => updateActive(s => {
-                  answerPress(s, o.id, pending.options);
-                })}>
-                  <span className="block">
-                    <span className="font-medium">{o.label}</span>
-                    <span className="block text-[10px] text-ink-muted capitalize mt-0.5">{o.tone} · morale {o.moraleDelta >= 0 ? '+' : ''}{o.moraleDelta} · rep {o.repDelta >= 0 ? '+' : ''}{o.repDelta}</span>
-                  </span>
-                </Button>
-              ))}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Media"
+        title="Sala stampa"
+        subtitle="Le tue risposte muovono morale, reputazione e fiducia della dirigenza."
+        actions={
+          <Button variant="subtle" onClick={() => updateActive(s => {
+            s.flags._lastPressDay = -99;
+            queuePressConference(s, new Rng(`${s.id}:press:${s.world.dayIndex}`));
+          })}>Richiedi conferenza</Button>
+        }
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Conferenza">
+          {!pending ? (
+            <EmptyState title="Nessuna conferenza in agenda" hint="Ne spuntano durante la stagione, oppure richiedine una." />
+          ) : (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-line-soft bg-bg-sunken px-4 py-3 text-sm font-medium">
+                «{pending.question}»
+              </div>
+              <div className="grid gap-2">
+                {pending.options.map(o => (
+                  <Button key={o.id} variant="subtle" className="justify-start text-left h-auto py-2.5" onClick={() => updateActive(s => {
+                    answerPress(s, o.id, pending.options);
+                  })}>
+                    <span className="block">
+                      <span className="font-medium">{o.label}</span>
+                      <span className="block text-[12px] text-ink-muted capitalize mt-0.5">{o.tone} · morale {o.moraleDelta >= 0 ? '+' : ''}{o.moraleDelta} · rep {o.repDelta >= 0 ? '+' : ''}{o.repDelta}</span>
+                    </span>
+                  </Button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-      </Card>
-      <Card title="Effetti mediatici">
-        <ul className="text-sm space-y-2 text-ink-muted">
-          <li>• <strong className="text-ink">Confident</strong> — alza il morale, un po' di reputazione</li>
-          <li>• <strong className="text-ink">Humble</strong> — piace al board, crescita stabile</li>
-          <li>• <strong className="text-ink">Fiery</strong> — media e fuoco in squadra, board nervoso</li>
-          <li>• <strong className="text-ink">Diplomatic</strong> — equilibrio, pochi rischi</li>
-        </ul>
-        {save.mode === 'football_manager' && (
-          <div className="mt-4">
-            <Stat label="Fiducia board" value={`${Number(save.flags.boardConfidence ?? 65)}%`} accent="brand" />
-            <ProgressBar value={Number(save.flags.boardConfidence ?? 65)} className="mt-2" />
-          </div>
-        )}
-      </Card>
+          )}
+        </Card>
+        <Card title="Effetti mediatici">
+          <ul className="text-sm space-y-2 text-ink-muted">
+            <li>• <strong className="text-ink">Confident</strong> — alza il morale, un po' di reputazione</li>
+            <li>• <strong className="text-ink">Humble</strong> — piace al board, crescita stabile</li>
+            <li>• <strong className="text-ink">Fiery</strong> — media e fuoco in squadra, board nervoso</li>
+            <li>• <strong className="text-ink">Diplomatic</strong> — equilibrio, pochi rischi</li>
+          </ul>
+          {save.mode === 'football_manager' && (
+            <div className="mt-4">
+              <Stat label="Fiducia board" value={`${Number(save.flags.boardConfidence ?? 65)}%`} accent={Number(save.flags.boardConfidence ?? 65) < 35 ? 'bad' : 'brand'} />
+              <ProgressBar value={Number(save.flags.boardConfidence ?? 65)} className="mt-2" />
+            </div>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }
@@ -3277,8 +4538,14 @@ function MatchReportSection({ save }: { save: Save }) {
   if (save.sport === 'football') {
     const reports = recentFootballReports(save, 10);
     return (
-      <div className="space-y-4">
-        {reports.length === 0 && <Card title="Cronache"><EmptyState title="Nessuna partita da raccontare" /></Card>}
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Cronache"
+          title="Resoconti partita"
+          subtitle="Highlight reel, statistiche e voti delle ultime gare raccontate."
+          stats={[{ label: 'Partite raccontate', value: reports.length, accent: 'brand' }]}
+        />
+        {reports.length === 0 && <Card><EmptyState title="Nessuna partita da raccontare" hint="Gioca una partita e torna qui per la cronaca." /></Card>}
         {reports.map(({ match, report }) => (
           <Card key={match.id} title={report.title} subtitle={report.subtitle}
             actions={<Badge tone={report.resultTone === 'ok' ? 'ok' : report.resultTone === 'bad' ? 'bad' : 'soft'}>{report.scoreline}</Badge>}
@@ -3321,8 +4588,14 @@ function MatchReportSection({ save }: { save: Save }) {
   if (save.sport === 'f1' && save.f1) {
     const races = save.f1.results.filter(r => r.played !== false).slice(0, 8);
     return (
-      <div className="space-y-4">
-        {races.length === 0 && <Card title="Cronache GP"><EmptyState title="Nessun GP disputato" /></Card>}
+      <div className="space-y-5">
+        <PageHeader
+          kicker="Cronache"
+          title="Resoconti GP"
+          subtitle="I gran premi raccontati: sorpassi, safety car e bandiere a scacchi."
+          stats={[{ label: 'GP disputati', value: races.length, accent: 'brand' }]}
+        />
+        {races.length === 0 && <Card><EmptyState title="Nessun GP disputato" hint="Corri il primo gran premio dal Race Weekend." /></Card>}
         {races.map(race => {
           const report = f1RaceReport(save, race);
           return (
@@ -3341,6 +4614,242 @@ function MatchReportSection({ save }: { save: Save }) {
     );
   }
   return <Card title="Cronache"><EmptyState title="Disponibile per calcio e F1" hint="Per il tennis usa la sezione Tornei." /></Card>;
+}
+
+function HelpTip({ tip }: { tip: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  return (
+    <span
+      ref={ref}
+      className="relative inline-flex shrink-0"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <span className="inline-flex h-9 w-9 cursor-help items-center justify-center rounded-full border border-line bg-bg-elevated text-ink transition-colors hover:text-accent">
+        <svg viewBox="0 0 16 16" className="h-6 w-6" aria-hidden>
+          <path d="M8 2.2a5.8 5.8 0 1 0 0 11.6 5.8 5.8 0 0 0 0-11.6Z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+          <path d="M8 11.2V7.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+          <circle cx="8" cy="5.3" r="0.85" fill="currentColor" />
+        </svg>
+      </span>
+      {open && ref.current && createPortal(
+        <div
+          className="fixed z-[100] w-[320px] rounded-xl border border-line bg-bg-card p-4 text-left shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]"
+          style={{ top: ref.current.getBoundingClientRect().bottom + 8, right: Math.max(8, window.innerWidth - ref.current.getBoundingClientRect().right) }}
+        >
+          {tip}
+        </div>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
+function PlayCard({ kicker, title, onClick, className, big, center, children }: {
+  kicker: string;
+  title: string;
+  onClick: () => void;
+  className?: string;
+  big?: boolean;
+  center?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={clsx(
+        'card group flex flex-col text-left p-5 min-h-0 transition-all hover:border-accent/40 hover:ring-1 hover:ring-accent/25',
+        center && 'relative',
+        className,
+      )}
+    >
+      <header className="flex shrink-0 items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className={clsx('kicker mb-1', big && 'text-[13px]')}>{kicker}</div>
+          <h3 className={clsx('display font-bold leading-tight truncate', big ? 'text-3xl' : 'text-[20px]')}>{title}</h3>
+        </div>
+        <span className="shrink-0 text-accent transition-transform group-hover:translate-x-0.5">
+          <svg viewBox="0 0 16 16" className={big ? 'h-7 w-7' : 'h-6 w-6'} aria-hidden>
+            <path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      </header>
+      {center ? (
+        <div className="absolute inset-0 flex items-center justify-center p-5">{children}</div>
+      ) : (
+        <div className={clsx('min-h-0 flex-1', big ? 'mt-5' : 'mt-3')}>{children}</div>
+      )}
+    </button>
+  );
+}
+
+function PlayHub({ save, setTab }: { save: Save; setTab: (id: string) => void }) {
+  const live = getLiveMatch(save);
+  const next = findNextUserMatch(save);
+  const home = live ? save.football!.clubs.find(c => c.id === live.homeId) : next ? save.football!.clubs.find(c => c.id === next.match.homeId) : undefined;
+  const away = live ? save.football!.clubs.find(c => c.id === live.awayId) : next ? save.football!.clubs.find(c => c.id === next.match.awayId) : undefined;
+  const report = buildPrematchReport(save);
+  const plan = getTrainingPlan(save);
+  const focus = plan.football ?? 'recovery';
+  const club = useClub(save);
+  const isHome = live ? live.homeId === save.clubId : next ? next.match.homeId === save.clubId : true;
+  const fatigue = club
+    ? Math.round(club.players.reduce((s, p) => s + p.fatigue, 0) / Math.max(1, club.players.length))
+    : Math.round(save.football!.clubs.flatMap(c => c.players).find(p => p.id === save.controlledAthleteId)?.fatigue ?? 0);
+  const injuredCount = club
+    ? club.players.filter(p => p.injured.some(i => !i.recovered)).length
+    : save.football!.clubs.flatMap(c => c.players).find(p => p.id === save.controlledAthleteId)?.injured.some(i => !i.recovered) ? 1 : 0;
+
+  const liveMeta = live
+    ? live.phase === 'pre' ? "Calcio d'inizio imminente"
+      : live.phase === 'live' ? `In corso · ${live.minute}'`
+      : live.phase === 'ht' ? 'Intervallo'
+      : 'Match concluso'
+    : undefined;
+
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <div className="grid min-h-0 flex-1 grid-cols-12 gap-4">
+        <div className="col-span-6 flex min-h-0 flex-col gap-4">
+          <PlayCard kicker="Match Day" title="Pre-partita" onClick={() => setTab('prematch')} className="flex-1">
+            {report && home && away ? (
+              <PlayPrematchInfo save={save} report={report} home={home} away={away} />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-ink-muted">Nessuna prossima gara</div>
+            )}
+          </PlayCard>
+
+          <PlayCard kicker="Preparazione" title="Allenamento" onClick={() => setTab('training')} className="flex-1">
+            <div className="flex h-full flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-ink-muted">Focus</span>
+                <Badge tone="soft">{footLabel(focus)}</Badge>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <PlayInfoTile label="Fatica" value={footFocusEffect(focus).fatigue} accent={footFocusEffect(focus).fatigue.startsWith('-')} />
+                <PlayInfoTile label={footFocusEffect(focus).label} value={footFocusEffect(focus).value} accent />
+              </div>
+              <div className="grid min-h-0 flex-1 grid-cols-2 gap-1.5">
+                <PlayInfoTile label={club ? 'Fatica rosa' : 'Fatica'} value={`${fatigue}%`} />
+                <PlayInfoTile label="Infortunati" value={String(injuredCount)} />
+              </div>
+              <div className="text-xs text-ink-muted">Applica al prossimo tick settimanale.</div>
+            </div>
+          </PlayCard>
+        </div>
+
+        <PlayCard kicker="Partita" title="Match Day" onClick={() => setTab('matchday')} className="col-span-6 h-full" big center>
+          {live ? (
+            <div className="flex h-full flex-col items-center justify-center gap-4">
+              <div className="text-xs font-bold uppercase tracking-[0.14em] text-ink-muted">{liveMeta}</div>
+              <div className="flex w-full items-center justify-center gap-6">
+                <div className="w-32 text-right">
+                  <div className="truncate font-bold">{home?.shortName ?? '—'}</div>
+                </div>
+                <div className="display text-5xl font-black tabular-nums text-accent">{live.homeGoals}-{live.awayGoals}</div>
+                <div className="w-32 text-left">
+                  <div className="truncate font-bold">{away?.shortName ?? '—'}</div>
+                </div>
+              </div>
+              <div className="truncate text-sm text-ink-muted">{live.competition}</div>
+              <span className="btn-primary inline-flex items-center gap-2 px-7 py-3 text-lg">
+                ▶ {live.phase === 'pre' ? 'Avvia Match Day' : 'Continua Match Day'}
+              </span>
+            </div>
+          ) : next && home && away ? (
+            <div className="flex h-full flex-col items-center justify-center gap-4">
+              <div className="text-xs font-bold uppercase tracking-[0.14em] text-ink-muted">{dateLabel(next.match.date)} · {next.match.round}</div>
+              <div className="flex w-full items-center justify-center gap-6">
+                <div className="w-32 text-right">
+                  <div className="truncate font-bold">{home.shortName}</div>
+                  {isHome && <div className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-accent">Casa</div>}
+                </div>
+                <div className="display text-4xl font-black text-accent">VS</div>
+                <div className="w-32 text-left">
+                  <div className="truncate font-bold">{away.shortName}</div>
+                  {!isHome && <div className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-accent">Casa</div>}
+                </div>
+              </div>
+              <div className="truncate text-sm text-ink-muted">{next.match.competition}</div>
+              <span className="btn-primary inline-flex items-center gap-2 px-7 py-3 text-lg">▶ Avvia Match Day</span>
+            </div>
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-ink-muted">Nessuna partita in programma</div>
+          )}
+        </PlayCard>
+      </div>
+    </div>
+  );
+}
+
+function footFocusEffect(focus: string): { fatigue: string; label: string; value: string } {
+  switch (focus) {
+    case 'recovery': return { fatigue: '-14', label: 'Morale', value: '+1' };
+    case 'intensity': return { fatigue: '+10', label: 'Forma', value: '+0.35' };
+    case 'technical':
+    case 'possession': return { fatigue: '+5', label: 'Skill', value: 'Tecnica' };
+    case 'physical': return { fatigue: '+8', label: 'Skill', value: 'Fisico' };
+    case 'defense': return { fatigue: '+5', label: 'Skill', value: 'Difesa' };
+    case 'attack': return { fatigue: '+5', label: 'Skill', value: 'Attacco' };
+    default: return { fatigue: '+4', label: 'Forma', value: '+0.2' };
+  }
+}
+
+function PlayInfoTile({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div className="flex min-h-0 flex-col justify-center rounded-lg border border-line bg-bg-elevated px-2.5 py-2">
+      <div className="truncate text-[10px] font-bold uppercase tracking-wider text-ink-dim">{label}</div>
+      <div className={`truncate text-[13px] font-semibold ${accent ? 'text-accent' : ''}`}>{value}</div>
+    </div>
+  );
+}
+
+function PlayPrematchInfo({ save, report, home, away }: {
+  save: Save;
+  report: PrematchReport;
+  home: FootClub;
+  away: FootClub;
+}) {
+  const absent = [...report.injuryList, ...report.suspended];
+  const threat = report.keyThreats[0];
+  const favIsHome = report.predicted.home >= report.predicted.away;
+  const inj = report.injuryList.length;
+  const sus = report.suspended.length;
+
+  const me = save.mode === 'football_player' && save.controlledAthleteId
+    ? save.football!.clubs.flatMap(c => c.players).find(p => p.id === save.controlledAthleteId)
+    : undefined;
+  const objective = me
+    ? me.position === 'GK' ? 'Almeno 3 parate'
+      : ['RB', 'CB', 'LB', 'LWB', 'RWB'].includes(me.position) ? 'Voto ≥ 6.5'
+      : ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(me.position) ? 'Voto ≥ 7.0'
+      : 'Segna ≥ 1 gol'
+    : undefined;
+
+  const tiles: { label: string; value: string; accent?: boolean }[] = [
+    { label: 'Scontri diretti', value: `${report.h2h.wins}V ${report.h2h.draws}N ${report.h2h.losses}P` },
+    { label: 'Moduli', value: `${home.tactics.formation ?? '—'} vs ${away.tactics.formation ?? '—'}` },
+    { label: 'Uomo chiave', value: threat ? `${threat.name.split(' ').pop()} · ${threat.goals} gol` : '—' },
+    { label: 'Assenti opp.', value: inj + sus === 0 ? 'Nessuno' : `${inj} inf · ${sus} squal` },
+    objective
+      ? { label: 'Obiettivo', value: objective }
+      : { label: 'Favorito', value: `${favIsHome ? home.shortName : away.shortName} ${report.predicted.confidence}%` },
+    { label: 'Pronostico', value: `${report.predicted.home}-${report.predicted.away}`, accent: true },
+  ];
+
+  return (
+    <div className="flex h-full flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-xs text-ink-muted">{report.competition} · {report.round}</span>
+        {report.h2h.lastScore && <span className="shrink-0 text-[11px] font-semibold text-ink-dim">Ultimo {report.h2h.lastScore}</span>}
+      </div>
+      <div className="mt-1 grid min-h-0 flex-1 grid-cols-2 gap-1.5">
+        {tiles.map(t => <PlayInfoTile key={t.label} label={t.label} value={t.value} accent={t.accent} />)}
+      </div>
+    </div>
+  );
 }
 
 function MatchDaySection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
@@ -3404,25 +4913,40 @@ function MatchDaySection({ save, updateActive }: { save: Save; updateActive: (m:
   });
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <Card title="Match Day Live" subtitle="Autoplay · eventi random · dati in tempo reale" className="lg:col-span-2">
-        {!live && !next && <EmptyState title="Nessuna partita in programma" />}
-        {!live && next && home && away && (
-          <BroadcastKickoff
-            homeName={home.shortName}
-            awayName={away.shortName}
-            homeColor={home.color}
-            awayColor={away.color}
-            dateLabel={`${dateLabel(next.match.date)} · ${next.match.round}`}
-            competition={next.match.competition}
-            onPlay={() => { updateActive(s => { startLiveMatch(s, next.match.id); }); setAutoPlay(true); }}
-            onManual={() => updateActive(s => { startLiveMatch(s, next.match.id); })}
-            onSim={() => updateActive(s => {
-              startLiveMatch(s, next.match.id);
-              playFullLive(s, new Rng(`${s.id}:full:${next.match.id}`));
-            })}
-          />
-        )}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Giornata gara"
+        title={live ? 'Match Day · LIVE' : 'Match Day'}
+        subtitle={live
+          ? `${home?.name} vs ${away?.name} · ${live.competition}${live.phase === 'pre' ? " · in attesa del calcio d'inizio" : live.phase === 'live' ? ` · ${live.minute}′` : live.phase === 'ht' ? ' · intervallo' : ' · finita'}`
+          : next
+            ? `${home?.name} vs ${away?.name} · ${dateLabel(next.match.date)} · ${next.match.round}`
+            : 'Nessuna partita in programma.'}
+        stats={live ? [
+          { label: 'Punteggio', value: `${live.homeGoals}-${live.awayGoals}`, accent: 'brand' },
+          { label: 'Minuto', value: live.minute ?? 0 },
+          { label: 'Possesso', value: `${live.possessionHome}%` },
+        ] : undefined}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card title="Telecronaca & campo" subtitle="Autoplay · eventi random · dati in tempo reale" className="lg:col-span-2">
+          {!live && !next && <EmptyState title="Nessuna partita in programma" />}
+          {!live && next && home && away && (
+            <BroadcastKickoff
+              homeName={home.shortName}
+              awayName={away.shortName}
+              homeColor={home.color}
+              awayColor={away.color}
+              dateLabel={`${dateLabel(next.match.date)} · ${next.match.round}`}
+              competition={next.match.competition}
+              onPlay={() => { updateActive(s => { startLiveMatch(s, next.match.id); }); setAutoPlay(true); }}
+              onManual={() => updateActive(s => { startLiveMatch(s, next.match.id); })}
+              onSim={() => updateActive(s => {
+                startLiveMatch(s, next.match.id);
+                playFullLive(s, new Rng(`${s.id}:full:${next.match.id}`));
+              })}
+            />
+          )}
         {live && home && away && (
           <div className="space-y-4">
             <FootballPitch
@@ -3457,7 +4981,7 @@ function MatchDaySection({ save, updateActive }: { save: Save; updateActive: (m:
                         type="button"
                         onClick={() => setFootSpeed(sp)}
                         className={clsx(
-                          'min-w-[2.4rem] rounded-lg px-2 py-1 text-[11px] font-bold tabular-nums',
+                          'min-w-[2.4rem] rounded-lg px-2 py-1 text-[13px] font-bold tabular-nums',
                           footSpeed === sp ? 'bg-accent text-bg' : 'text-ink-muted hover:bg-white/5',
                         )}
                       >{sp}×</button>
@@ -3554,20 +5078,13 @@ function MatchDaySection({ save, updateActive }: { save: Save; updateActive: (m:
               { label: 'Falli', home: live.foulsHome ?? 0, away: live.foulsAway ?? 0 },
             ]} />
           </Card>
-        ) : (
-          <Card title="Come funziona">
-            <ul className="text-sm space-y-2 text-ink-muted">
-              <li>• <strong className="text-ink">+5 minuti</strong> — step live con eventi random</li>
-              <li>• Campo visuale, xG, tiri, possesso aggiornati</li>
-              <li>• Intervallo: tattica + sub nominative</li>
-              <li>• A FT il risultato entra in classifica</li>
-            </ul>
-          </Card>
-        )}
+        ) : null}
+      </div>
       </div>
     </div>
   );
 }
+
 
 function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const live = getTennisLive(save);
@@ -3602,25 +5119,43 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
   }, 720, tnSpeed, 480);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <Card title="Match Live" subtitle="Autoplay · game by game · eventi (ace, break, DF)" className="lg:col-span-2">
-        {!me && <EmptyState title="Nessun tennista controllato" />}
-        {me && !live && (
-          <div className="space-y-4 py-2">
-            <div className="text-center">
-              <div className="font-semibold">{me.firstName} {me.lastName} · #{me.ranking}</div>
-            {nextT && (
-              <div className="text-xs text-ink-muted mt-1">
-                {nextT.name} · {nextT.city}
-                {' '}<Badge tone="soft">{nextT.surface === 'clay' ? 'Terra' : nextT.surface === 'grass' ? 'Erba' : nextT.indoor ? 'Indoor' : 'Hard'}</Badge>
-              </div>
-            )}
-            {!runForNext && nextT && (
-              <div className="flex flex-wrap gap-1.5 justify-center mt-2">
-                <Badge tone="brand">Ranking live #{me.ranking}</Badge>
-                <Badge tone="ok">Vinci il 1° turno → ~#{projectedRank(save, me, pointsForRound(nextT.category, 1, nextT.drawSize))}</Badge>
-              </div>
-            )}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Giornata gara"
+        title={live ? 'Match Live' : 'Match Live'}
+        subtitle={live
+          ? `${me?.lastName} vs ${opp?.lastName} · ${live.tournamentName} · ${live.roundName ?? 'in corso'}`
+          : nextT
+            ? `${nextT.name} · ${nextT.city} · prossimo turno`
+            : 'Nessun torneo in programma.'}
+        stats={live ? [
+          { label: 'Set', value: `${live.setsWon?.p1 ?? 0}-${live.setsWon?.p2 ?? 0}`, accent: 'brand' },
+          { label: 'Game', value: `${live.games?.p1 ?? 0}-${live.games?.p2 ?? 0}` },
+          { label: 'Servizio', value: live.server === 0 ? me?.lastName ?? 'P1' : opp?.lastName ?? 'P2' },
+        ] : me ? [
+          { label: 'Ranking', value: `#${me.ranking}`, accent: 'gold' },
+          { label: 'Superficie', value: nextT ? (nextT.surface === 'clay' ? 'Terra' : nextT.surface === 'grass' ? 'Erba' : nextT.indoor ? 'Indoor' : 'Hard') : '—' },
+        ] : undefined}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card title="Campo & cronaca" subtitle="Autoplay · game by game · eventi (ace, break, DF)" className="lg:col-span-2">
+          {!me && <EmptyState title="Nessun tennista controllato" />}
+          {me && !live && (
+            <div className="space-y-4 py-2">
+              <div className="text-center">
+                <div className="font-semibold">{me.firstName} {me.lastName} · #{me.ranking}</div>
+                {nextT && (
+                  <div className="text-xs text-ink-muted mt-1">
+                    {nextT.name} · {nextT.city}
+                    {' '}<Badge tone="soft">{nextT.surface === 'clay' ? 'Terra' : nextT.surface === 'grass' ? 'Erba' : nextT.indoor ? 'Indoor' : 'Hard'}</Badge>
+                  </div>
+                )}
+                {!runForNext && nextT && (
+                  <div className="flex flex-wrap gap-1.5 justify-center mt-2">
+                    <Badge tone="brand">Ranking live #{me.ranking}</Badge>
+                    <Badge tone="ok">Vinci il 1° turno → ~#{projectedRank(save, me, pointsForRound(nextT.category, 1, nextT.drawSize))}</Badge>
+                  </div>
+                )}
             </div>
             {runForNext?.eliminated && (
               <EmptyState title="Eliminato da questo torneo" hint="Avanza il tempo verso il prossimo evento." />
@@ -3630,7 +5165,7 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
             )}
             {runForNext && !runForNext.eliminated && !runForNext.champion && (
               <div className="rounded-xl border border-line p-3 text-sm text-center">
-                <div className="text-[10px] uppercase tracking-wider text-ink-dim">{runRoundLabel(runForNext, nextT?.drawSize ?? 32)}</div>
+                <div className="text-[12px] uppercase tracking-wider text-ink-dim">{runRoundLabel(runForNext, nextT?.drawSize ?? 32)}</div>
                 <div className="font-black mt-1">vs {runForNext.nextOpponentName}</div>
                 <div className="text-xs text-ink-muted">#{runForNext.nextOpponentRank}</div>
                 {nextT && (
@@ -3687,7 +5222,7 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
                         type="button"
                         onClick={() => setTnSpeed(sp)}
                         className={clsx(
-                          'min-w-[2.4rem] rounded-lg px-2 py-1 text-[11px] font-bold tabular-nums',
+                          'min-w-[2.4rem] rounded-lg px-2 py-1 text-[13px] font-bold tabular-nums',
                           tnSpeed === sp ? 'bg-accent text-bg' : 'text-ink-muted hover:bg-white/5',
                         )}
                       >{sp}×</button>
@@ -3721,7 +5256,7 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
                     >{planLabel(p)}</Button>
                   ))}
                 </div>
-                <p className="text-[11px] text-ink-muted">
+                <p className="text-[13px] text-ink-muted">
                   Una visita vale ~4 game e si chiude a fine set. Coach e staff mentale danno chiamate extra.
                 </p>
               </div>
@@ -3750,7 +5285,7 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
         {live && me && opp ? (
           <Card title="Dati match" subtitle={`${live.roundName ?? (live.stage === 'qualifying' ? `Q${live.qualRound ?? 1}` : `BO${live.bestOf}`)}${live.conditions ? ` · ${live.conditions.label}` : ''}`}>
             {live.conditions && (
-              <p className="text-[11px] text-ink-muted mb-2">{live.conditions.hint}</p>
+              <p className="text-[13px] text-ink-muted mb-2">{live.conditions.hint}</p>
             )}
             <LiveStatsPanel rows={[
               { label: 'Aces', home: live.stats?.aces?.[0] ?? 0, away: live.stats?.aces?.[1] ?? 0 },
@@ -3792,6 +5327,7 @@ function TennisMatchDaySection({ save, updateActive }: { save: Save; updateActiv
           </Card>
         )}
       </div>
+      </div>
     </div>
   );
 }
@@ -3803,24 +5339,31 @@ function JobsSection({ save, updateActive }: { save: Save; updateActive: (m: (s:
     return <Card title="Mercato lavoro"><EmptyState title="Disponibile per allenatori e team principal" /></Card>;
   }
   return (
-    <Card title="Mercato del lavoro" subtitle="Offerte da club e scuderie"
-      actions={<Button variant="subtle" onClick={() => updateActive(s => { refreshJobMarket(s, new Rng(`${s.id}:jobs`)); setMsg('Mercato aggiornato'); })}>Aggiorna</Button>}
-    >
-      {msg && <div className="text-xs text-accent mb-2">{msg}</div>}
-      {offers.length === 0 ? <EmptyState title="Nessuna offerta" hint="Le proposte arrivano a fine stagione o in crisi di risultati. Puoi forzare un refresh." /> : (
-        <ul className="space-y-2 text-sm">
-          {offers.map(o => (
-            <li key={o.id} className="flex items-center justify-between border border-line-soft rounded-xl p-3 gap-2">
-              <div>
-                <div className="font-semibold">{o.name}</div>
-                <div className="text-xs text-ink-muted">Rep {o.reputation} · {o.contractYears} anni · {formatMoney(o.wage)}/a</div>
-              </div>
-              <Button variant="primary" onClick={() => updateActive(s => { setMsg(acceptJobOffer(s, o.id).message); })}>Accetta</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Panchina"
+        title="Mercato del lavoro"
+        subtitle="Offerte da club e scuderie: si muovono a fine stagione e in crisi di risultati."
+        stats={[{ label: 'Offerte', value: offers.length, accent: offers.length > 0 ? 'ok' : 'ink' }]}
+        actions={<Button variant="subtle" onClick={() => updateActive(s => { refreshJobMarket(s, new Rng(`${s.id}:jobs`)); setMsg('Mercato aggiornato'); })}>Aggiorna</Button>}
+      />
+      {msg && <div className="text-xs text-accent">{msg}</div>}
+      <Card padded={false}>
+        {offers.length === 0 ? <EmptyState title="Nessuna offerta" hint="Le proposte arrivano a fine stagione o in crisi di risultati. Puoi forzare un refresh." /> : (
+          <ul>
+            {offers.map(o => (
+              <li key={o.id} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-3 hover:bg-bg-elevated/40 transition-colors">
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm">{o.name}</div>
+                  <div className="text-xs text-ink-muted">Rep {o.reputation} · {o.contractYears} anni · {formatMoney(o.wage)}/a</div>
+                </div>
+                <Button variant="primary" onClick={() => updateActive(s => { setMsg(acceptJobOffer(s, o.id).message); })}>Accetta</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -3831,22 +5374,30 @@ function MedicalSection({ save, updateActive }: { save: Save; updateActive: (m: 
   const injured = report.filter(r => r.injuries.length > 0);
   const tired = report.filter(r => r.fatigue >= 60 && r.injuries.length === 0);
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Club"
+        title="Infermeria"
+        subtitle="Cure intensive accelerano il rientro ma rischiano ricadute. Il riposo smaltisce la fatica."
+        stats={[
+          { label: 'Infortunati', value: injured.length, accent: injured.length > 3 ? 'bad' : 'ok' },
+          { label: 'A rischio', value: tired.length, accent: tired.length > 0 ? 'warn' : 'ok' },
+          { label: 'Rosa ok', value: report.filter(r => r.risk === 'low').length, accent: 'ok' },
+        ]}
+      />
       {msg && <div className="text-sm text-accent">{msg}</div>}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Stat label="Infortunati" value={injured.length} accent={injured.length > 3 ? 'bad' : 'brand'} />
-        <Stat label="A rischio fatica" value={tired.length} accent="warn" />
-        <Stat label="Rosa ok" value={report.filter(r => r.risk === 'low').length} accent="ok" />
-      </div>
-      <Card title="Infortuni attivi">
-        {injured.length === 0 ? <EmptyState title="Nessun infortunato" /> : (
-          <ul className="space-y-2 text-sm">
+      <Card title="Infortuni attivi" padded={false}>
+        {injured.length === 0 ? <EmptyState title="Nessun infortunato" hint="La rosa è al completo: niente barelle, solo allenamento." /> : (
+          <ul>
             {injured.map(r => (
-              <li key={r.playerId} className="flex items-center justify-between border-b border-line-soft py-2 gap-2">
-                <div>
-                  <div className="font-medium">{r.name} <Badge tone="soft">{r.position}</Badge></div>
-                  <div className="text-xs text-ink-muted">
-                    {r.injuries.map(i => `${i.type} (${i.severity}, ${Math.max(0, i.expectedDays - i.elapsedDays)}g)`).join(' · ')}
+              <li key={r.playerId} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-3 hover:bg-bg-elevated/40">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Avatar seed={r.playerId} size={28} label={r.name.slice(0, 2)} />
+                  <div className="min-w-0">
+                    <div className="font-medium">{r.name} <Badge tone="soft">{r.position}</Badge></div>
+                    <div className="text-xs text-ink-muted">
+                      {r.injuries.map(i => `${i.type} (${i.severity}, ${Math.max(0, i.expectedDays - i.elapsedDays)}g)`).join(' · ')}
+                    </div>
                   </div>
                 </div>
                 <Button variant="primary" onClick={() => updateActive(s => {
@@ -3857,15 +5408,18 @@ function MedicalSection({ save, updateActive }: { save: Save; updateActive: (m: 
           </ul>
         )}
       </Card>
-      <Card title="Gestione fatica">
-        <ul className="space-y-1 text-sm">
+      <Card title="Gestione fatica" padded={false}>
+        <ul>
           {tired.slice(0, 12).map(r => (
-            <li key={r.playerId} className="flex items-center justify-between border-b border-line-soft py-1.5">
-              <span>{r.name} · fatica {Math.round(r.fatigue)}</span>
+            <li key={r.playerId} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-12 text-xs font-bold tabular-nums text-warn">{Math.round(r.fatigue)}%</span>
+                <span className="truncate">{r.name}</span>
+              </div>
               <Button variant="subtle" onClick={() => updateActive(s => { setMsg(restPlayer(s, r.playerId).message); })}>Riposo</Button>
             </li>
           ))}
-          {tired.length === 0 && <li className="text-ink-muted">Nessun giocatore particolarmente stanco.</li>}
+          {tired.length === 0 && <li className="text-ink-muted text-sm px-4 py-3">Nessun giocatore particolarmente stanco.</li>}
         </ul>
       </Card>
     </div>
@@ -3874,26 +5428,42 @@ function MedicalSection({ save, updateActive }: { save: Save; updateActive: (m: 
 
 function ObjectivesSection({ save }: { save: Save }) {
   const list = listObjectiveProgress(save);
+  const done = list.filter(o => o.status === 'done').length;
+  const atRisk = list.filter(o => o.status === 'risk' || o.status === 'failed').length;
   return (
-    <Card title="Obiettivi e progressi" subtitle="Board, classifica e traguardi carriera">
-      {list.length === 0 ? <EmptyState title="Nessun obiettivo tracciato" /> : (
-        <ul className="space-y-3">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Dirigenza"
+        title="Obiettivi"
+        subtitle="Cosa chiedono board e carriera. A metà stagione gli obiettivi nazionali si adattano alla classifica."
+        stats={[
+          { label: 'Completati', value: done, accent: 'ok' },
+          { label: 'A rischio', value: atRisk, accent: atRisk > 0 ? 'bad' : 'ok' },
+        ]}
+      />
+      {list.length === 0 ? (
+        <Card><EmptyState title="Nessun obiettivo tracciato" hint="Gli obiettivi si caricano con l'avanzamento della stagione." /></Card>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {list.map(o => (
-            <li key={o.id} className="border border-line-soft rounded-xl p-3">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <div className="font-medium text-sm">{o.label}</div>
-                <div className="flex gap-1">
+            <div key={o.id} className="card-soft p-4">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="font-semibold text-sm truncate">{o.label}</div>
+                <div className="flex gap-1 shrink-0">
                   <Badge tone={o.priority === 'CRITICAL' ? 'bad' : o.priority === 'HIGH' ? 'warn' : 'soft'}>{o.priority}</Badge>
                   <Badge tone={o.status === 'done' ? 'ok' : o.status === 'risk' || o.status === 'failed' ? 'bad' : 'brand'}>{o.status}</Badge>
                 </div>
               </div>
               <ProgressBar value={o.progress} accent={o.status === 'done' ? 'ok' : o.status === 'risk' ? 'warn' : o.status === 'failed' ? 'bad' : 'brand'} />
-              <div className="text-xs text-ink-muted mt-1">{o.detail} · {o.progress}%</div>
-            </li>
+              <div className="flex items-center justify-between mt-1.5">
+                <span className="text-xs text-ink-muted">{o.detail}</span>
+                <span className="text-xs font-black tabular-nums text-slate-200">{o.progress}%</span>
+              </div>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -3901,36 +5471,56 @@ function TennisStaffPanel({ save, updateActive }: { save: Save; updateActive: (m
   const staff = getTennisStaff(save);
   const [candidates] = useState(() => generateStaffCandidates(new Rng(`${save.id}:staffcand`), 8));
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <Card title="Il tuo staff" subtitle={`${staff.length} membri`}>
-        {staff.length === 0 ? <EmptyState title="Nessuno staff" hint="Assumi coach, fisio e mental coach." /> : (
-          <ul className="space-y-2 text-sm">
-            {staff.map(s => (
-              <li key={s.id} className="flex items-center justify-between border-b border-line-soft py-1.5">
-                <div>
-                  <div className="font-medium">{s.firstName} {s.lastName}</div>
-                  <div className="text-xs text-ink-muted">{roleLabel(s.role)} · liv.{s.level} · {formatMoney(s.wage)}/a</div>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Team"
+        title="Staff tennis"
+        subtitle="Coach, fisio, mental coach e analista: ognuno aggiunge valore in settimana e in partita."
+        stats={[
+          { label: 'Organico', value: staff.length },
+          { label: 'Candidati', value: candidates.length },
+        ]}
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Il tuo staff" subtitle={`${staff.length} membri`} padded={false}>
+          {staff.length === 0 ? <EmptyState title="Nessuno staff" hint="Assumi coach, fisio e mental coach dal mercato qui accanto." /> : (
+            <ul>
+              {staff.map(s => (
+                <li key={s.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar seed={s.id} label={s.firstName[0] + s.lastName[0]} size={28} />
+                    <div>
+                      <div className="font-medium">{s.firstName} {s.lastName}</div>
+                      <div className="text-xs text-ink-muted">{roleLabel(s.role)} · liv.{s.level} · {formatMoney(s.wage)}/a</div>
+                    </div>
+                  </div>
+                  <Button variant="ghost" onClick={() => updateActive(sv => fireTennisStaff(sv, s.id))}>Licenzia</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Mercato staff" padded={false}>
+          <ul>
+            {candidates.slice(0, 5).map(c => (
+              <li key={c.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+                <div className="flex items-center gap-2.5">
+                  <Avatar seed={c.id} label={c.firstName[0] + c.lastName[0]} size={28} />
+                  <div>
+                    <div className="font-medium">{c.firstName} {c.lastName}</div>
+                    <div className="text-xs text-ink-muted">{roleLabel(c.role)} · liv.{c.level} · {formatMoney(c.wage)}/a</div>
+                  </div>
                 </div>
-                <Button variant="ghost" onClick={() => updateActive(sv => fireTennisStaff(sv, s.id))}>Licenzia</Button>
+                <Button onClick={() => updateActive(s => { hireTennisStaff(s, c); })}
+                  disabled={staff.some(s => s.role === c.role)}>Assumi</Button>
               </li>
             ))}
+            {candidates.length > 5 && (
+              <li className="px-4 py-2 text-xs text-ink-dim">…e altri {candidates.length - 5} candidati.</li>
+            )}
           </ul>
-        )}
-      </Card>
-      <Card title="Mercato staff">
-        <ul className="space-y-2 text-sm">
-          {candidates.map(c => (
-            <li key={c.id} className="flex items-center justify-between border-b border-line-soft py-1.5 gap-2">
-              <div>
-                <div className="font-medium">{c.firstName} {c.lastName}</div>
-                <div className="text-xs text-ink-muted">{roleLabel(c.role)} · liv.{c.level} · {formatMoney(c.wage)}/a</div>
-              </div>
-              <Button onClick={() => updateActive(s => { hireTennisStaff(s, c); })}
-                disabled={staff.some(s => s.role === c.role)}>Assumi</Button>
-            </li>
-          ))}
-        </ul>
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -3945,33 +5535,33 @@ function BriefingSection({ save, updateActive, setTab }: {
 }) {
   const brief = getWeeklyBrief(save);
   return (
-    <div className="space-y-4">
-      <Card title="Briefing settimanale" subtitle={brief?.headline ?? 'Genera il digest della settimana'}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Ufficio"
+        title="Briefing settimanale"
+        subtitle={brief ? `Settimana del ${dateLabel(brief.weekOf)} · stagione ${brief.season}` : 'Il digest della settimana, generato dai risultati reali'}
         actions={<Button variant="subtle" onClick={() => updateActive(s => { generateWeeklyBrief(s); })}>Aggiorna</Button>}
-      >
-        {!brief ? (
+      />
+      {!brief ? (
+        <Card>
           <EmptyState title="Nessun briefing ancora" hint="Avanza una settimana o clicca Aggiorna."
             action={<Button onClick={() => updateActive(s => { generateWeeklyBrief(s); })}>Genera ora</Button>}
           />
-        ) : (
-          <div className="space-y-3">
-            <div className="text-xs text-ink-muted">Settimana del {dateLabel(brief.weekOf)} · stagione {brief.season}</div>
-            <ul className="space-y-2">
-              {brief.items.map((it, i) => (
-                <li key={i} className="flex gap-3 rounded-xl border border-line-soft p-3">
-                  <Badge tone={it.tone === 'brand' ? 'brand' : it.tone === 'ok' ? 'ok' : it.tone === 'warn' ? 'warn' : it.tone === 'bad' ? 'bad' : 'soft'}>
-                    {it.tone}
-                  </Badge>
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm">{it.title}</div>
-                    <div className="text-xs text-ink-muted mt-0.5">{it.body}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </Card>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {brief.items.map((it, i) => (
+            <Card
+              key={i}
+              kicker={it.tone}
+              title={it.title}
+              actions={<Badge tone={it.tone === 'brand' ? 'brand' : it.tone === 'ok' ? 'ok' : it.tone === 'warn' ? 'warn' : it.tone === 'bad' ? 'bad' : 'soft'}>{it.tone}</Badge>}
+            >
+              <p className="text-sm text-ink-muted leading-relaxed">{it.body}</p>
+            </Card>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {save.sport === 'football' && (
           <>
@@ -3999,47 +5589,53 @@ function PrematchSection({ save, setTab }: { save: Save; setTab: (id: string) =>
   const home = save.football!.clubs.find(c => c.id === report.homeId);
   const away = save.football!.clubs.find(c => c.id === report.awayId);
   const formChip = (f: string) => (
-    <span className={`inline-flex h-6 w-6 items-center justify-center rounded text-[10px] font-bold ${
+    <span className={`inline-flex h-6 w-6 items-center justify-center rounded text-[12px] font-bold ${
       f === 'W' ? 'bg-ok/20 text-ok' : f === 'D' ? 'bg-warn/20 text-warn' : 'bg-bad/20 text-bad'
     }`}>{f}</span>
   );
   return (
-    <div className="space-y-4">
-      <Card title="Briefing pre-partita" subtitle={atmosphereLabel(report.atmosphere)}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Match Day"
+        title="Pre-partita"
+        subtitle={`${dateLabel(report.date)} · ${report.competition} · ${report.round} · ${atmosphereLabel(report.atmosphere)}`}
+        stats={[
+          { label: 'Pronostico', value: `${report.predicted.home}-${report.predicted.away}`, accent: 'brand' },
+          { label: 'Confidenza', value: `${report.predicted.confidence}%` },
+          { label: 'H2H', value: `${report.h2h.wins}V ${report.h2h.draws}N ${report.h2h.losses}P` },
+        ]}
         actions={<Button variant="primary" onClick={() => setTab('matchday')}>Vai al Match Day</Button>}
-      >
-        <div className="text-center py-2">
-          <div className="text-xs text-ink-muted mb-1">{dateLabel(report.date)} · {report.competition} · {report.round}</div>
-          <div className="flex items-center justify-center gap-4 py-3">
-            <div className="text-right min-w-[8rem]">
-              <div className="font-bold">{home?.name}</div>
-              <div className="flex gap-1 justify-end mt-1">{report.isHome ? report.myForm.map((f, i) => <span key={i}>{formChip(f)}</span>) : report.oppForm.map((f, i) => <span key={i}>{formChip(f)}</span>)}</div>
-            </div>
-            <div className="display text-2xl font-black text-accent">VS</div>
-            <div className="text-left min-w-[8rem]">
-              <div className="font-bold">{away?.name}</div>
-              <div className="flex gap-1 mt-1">{!report.isHome ? report.myForm.map((f, i) => <span key={i}>{formChip(f)}</span>) : report.oppForm.map((f, i) => <span key={i}>{formChip(f)}</span>)}</div>
-            </div>
+      />
+      <Card flat className="match-week">
+        <div className="flex items-center justify-center gap-4 py-3">
+          <div className="text-right min-w-[8rem]">
+            <div className="font-bold">{home?.name}</div>
+            <div className="flex gap-1 justify-end mt-1">{report.isHome ? report.myForm.map((f, i) => <span key={i}>{formChip(f)}</span>) : report.oppForm.map((f, i) => <span key={i}>{formChip(f)}</span>)}</div>
           </div>
-          <div className="text-sm text-ink-muted">
-            Pronostico media <strong className="text-ink">{report.predicted.home}-{report.predicted.away}</strong>
-            {' '}· confidenza {report.predicted.confidence}%
+          <div className="display text-2xl font-black text-accent">VS</div>
+          <div className="text-left min-w-[8rem]">
+            <div className="font-bold">{away?.name}</div>
+            <div className="flex gap-1 mt-1">{!report.isHome ? report.myForm.map((f, i) => <span key={i}>{formChip(f)}</span>) : report.oppForm.map((f, i) => <span key={i}>{formChip(f)}</span>)}</div>
           </div>
         </div>
       </Card>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title="Minacce avversarie">
-          <ul className="space-y-2 text-sm">
+        <Card title="Minacce avversarie" padded={false}>
+          <ul className="px-4 py-2">
             {report.keyThreats.map(t => (
-              <li key={t.id} className="flex justify-between border-b border-line-soft pb-1">
-                <span>{t.name} <Badge tone="soft">{t.position}</Badge></span>
-                <span className="text-ink-muted">OVR {t.overall} · {t.goals} gol</span>
+              <li key={t.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 py-2">
+                <span className="flex items-center gap-2 min-w-0">
+                  <Avatar seed={t.id} size={24} label={t.name.slice(0, 2)} />
+                  <span className="truncate">{t.name}</span>
+                  <Badge tone="soft">{t.position}</Badge>
+                </span>
+                <span className="text-ink-muted text-xs shrink-0 tabular-nums">OVR {t.overall} · {t.goals} gol</span>
               </li>
             ))}
-            {report.keyThreats.length === 0 && <EmptyState title="Nessun dato" />}
+            {report.keyThreats.length === 0 && <EmptyState title="Nessun dato" hint="Nessuna minaccia rilevata." />}
           </ul>
           {(report.injuryList.length > 0 || report.suspended.length > 0) && (
-            <div className="mt-3 text-xs text-ink-muted">
+            <div className="px-4 py-2.5 border-t border-line-soft text-xs text-ink-muted space-y-0.5">
               {report.injuryList.length > 0 && <div>Infortunati: {report.injuryList.join(', ')}</div>}
               {report.suspended.length > 0 && <div>Squalificati: {report.suspended.join(', ')}</div>}
             </div>
@@ -4072,37 +5668,52 @@ function PowerRankSection({ save }: { save: Save }) {
     return <Card title="Power Ranking"><EmptyState title="Disponibile nel calcio" /></Card>;
   }
   const ranks = computePowerRankings(save);
+  const myRank = ranks.find(r => r.clubId === save.clubId);
   return (
-    <Card title="Media Power Ranking" subtitle="Forma recente + qualità rosa + reputazione">
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr className="text-xs uppercase tracking-wider text-ink-muted border-b border-line">
-              <th className="text-left px-2 py-2">#</th>
-              <th className="text-left px-2 py-2">Club</th>
-              <th className="px-2 py-2">Score</th>
-              <th className="px-2 py-2">Forma</th>
-              <th className="px-2 py-2">Rosa</th>
-              <th className="px-2 py-2">Trend</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ranks.map(r => (
-              <tr key={r.clubId} className={`border-b border-line-soft ${r.clubId === save.clubId ? 'bg-accent/10' : ''}`}>
-                <td className="px-2 py-2 font-bold">{r.rank}</td>
-                <td className="px-2 py-2 font-medium">{r.name}</td>
-                <td className="px-2 py-2 text-center"><Badge tone="brand">{r.score}</Badge></td>
-                <td className="px-2 py-2 text-center text-ink-muted">{r.formPts}</td>
-                <td className="px-2 py-2 text-center">{r.squad}</td>
-                <td className="px-2 py-2 text-center">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Campionato"
+        title="Media Power Ranking"
+        subtitle="Forma recente + qualità rosa + reputazione: la graduatoria di potenza vista dai media."
+        stats={myRank ? [
+          { label: 'Tua pos.', value: `#${myRank.rank}`, accent: myRank.rank <= 4 ? 'ok' : 'brand' },
+          { label: 'Score', value: myRank.score, accent: 'gold' },
+          { label: 'Trend', value: myRank.trend === 'up' ? '▲' : myRank.trend === 'down' ? '▼' : '–', accent: myRank.trend === 'up' ? 'ok' : myRank.trend === 'down' ? 'bad' : 'brand' },
+        ] : undefined}
+      />
+      <Card padded={false}>
+        <GameTable
+          count={ranks.length}
+          head={(
+            <thead>
+              <tr>
+                <th className="w-14">#</th>
+                <th>Club</th>
+                <th className="tbl-center">Score</th>
+                <th className="tbl-center">Forma</th>
+                <th className="tbl-center">Rosa</th>
+                <th className="tbl-center">Trend</th>
+              </tr>
+            </thead>
+          )}
+          renderRow={(i) => {
+            const r = ranks[i];
+            return (
+              <>
+                <td className="pl-4 font-black tabular-nums">{r.rank}</td>
+                <td className="font-medium">{r.name}</td>
+                <td className="tbl-center"><Badge tone="brand">{r.score}</Badge></td>
+                <td className="tbl-center text-ink-muted">{r.formPts}</td>
+                <td className="tbl-center">{r.squad}</td>
+                <td className="tbl-center">
                   {r.trend === 'up' ? <span className="text-ok">▲</span> : r.trend === 'down' ? <span className="text-bad">▼</span> : <span className="text-ink-dim">–</span>}
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+              </>
+            );
+          }}
+        />
+      </Card>
+    </div>
   );
 }
 
@@ -4116,22 +5727,25 @@ function FansSection({ save }: { save: Save }) {
   const f = getFanState(save);
   const club = save.football!.clubs.find(c => c.id === save.clubId)!;
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Stat label="Sentiment" value={Math.round(f.sentiment)} accent={f.sentiment >= 60 ? 'ok' : f.sentiment >= 40 ? 'brand' : 'bad'} />
-        <Stat label="Umore" value={fanMoodLabel(f.sentiment)} />
-        <Stat label="Riempimento" value={`${Math.round(f.attendanceRate * 100)}%`} />
-        <Stat label="Board" value={Math.round(f.boardMood)} accent={f.boardMood >= 50 ? 'ok' : 'warn'} />
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Club"
+        title="Tifosi & Board"
+        subtitle="Gli umori tifosi scalano incassi da stadio e fiducia dirigenza. Sotto 25 scatta la crisi panchina."
+        stats={[
+          { label: 'Sentiment', value: Math.round(f.sentiment), accent: f.sentiment >= 60 ? 'ok' : f.sentiment >= 40 ? 'brand' : 'bad' },
+          { label: 'Umore', value: fanMoodLabel(f.sentiment) },
+          { label: 'Riempimento', value: `${Math.round(f.attendanceRate * 100)}%`, accent: f.attendanceRate >= 0.85 ? 'ok' : 'warn' },
+          { label: 'Board', value: Math.round(f.boardMood), accent: f.boardMood >= 50 ? 'ok' : 'warn' },
+        ]}
+      />
       <Card title={`Curva · ${club.name}`} subtitle={f.chants}>
         <ProgressBar value={f.sentiment} className="mb-3" accent={f.sentiment >= 60 ? 'ok' : f.sentiment >= 40 ? 'brand' : 'bad'} />
         <p className="text-sm text-ink-muted">{f.streakNote}</p>
-        <p className="text-xs text-ink-dim mt-2">
-          Gli umori tifosi scalano gli incassi da stadio e la fiducia dirigenza. Sotto 25 scatta la crisi panchina.
-        </p>
-        <div className="mt-3 text-xs text-ink-muted">
-          Stadio {club.stadium} · capienza {club.stadiumCapacity.toLocaleString('it-IT')} ·
-          incasso stimato {formatMoney(Math.round(club.stadiumCapacity * 18 * (club.reputation / 70) * f.attendanceRate))}
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-ink-muted">
+          <div className="rounded-lg bg-bg-sunken px-3 py-2">Stadio <strong className="text-ink">{club.stadium}</strong> · {club.stadiumCapacity.toLocaleString('it-IT')} posti</div>
+          <div className="rounded-lg bg-bg-sunken px-3 py-2">Incasso stimato <strong className="text-ok">{formatMoney(Math.round(club.stadiumCapacity * 18 * (club.reputation / 70) * f.attendanceRate))}</strong></div>
+          <div className="rounded-lg bg-bg-sunken px-3 py-2">Reputazione club <strong className="text-ink">{club.reputation}</strong></div>
         </div>
       </Card>
     </div>
@@ -4142,25 +5756,33 @@ function SeasonReviewSection({ save, updateActive }: { save: Save; updateActive:
   const review = getSeasonReview(save);
   const archive = getSeasonArchive(save);
   return (
-    <div className="space-y-4">
-      <Card title="Review di stagione" subtitle={review ? review.title : 'Genera il montaggio a fine stagione'}
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Fine stagione"
+        title="Review di stagione"
+        subtitle={review ? review.title : 'Il montaggio si genera a fine stagione — oppure forzalo ora.'}
+        stats={review ? [{ label: 'Voto', value: review.grade, accent: 'gold' }] : undefined}
         actions={<Button variant="subtle" onClick={() => updateActive(s => { generateSeasonReview(s); })}>Genera / aggiorna</Button>}
-      >
-        {!review ? (
-          <EmptyState title="Nessuna review ancora" hint="Si crea automaticamente a fine stagione, oppure forzala ora." />
-        ) : (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="display text-4xl font-black text-accent">{review.grade}</div>
-              <div>
-                <div className="font-semibold">{review.title}</div>
+      />
+      {!review ? (
+        <Card>
+          <EmptyState title="Nessuna review ancora" hint="Si crea automaticamente a fine stagione, insieme a record e premi." />
+        </Card>
+      ) : (
+        <Card className="relative overflow-hidden">
+          <div className="absolute inset-0 pointer-events-none opacity-60" style={{ background: 'radial-gradient(60% 100% at 100% 0%, rgb(var(--acc) / 0.08), transparent 55%)' }} />
+          <div className="relative">
+            <div className="flex items-center gap-4">
+              <div className="display text-[74px] font-black text-gradient leading-none">{review.grade}</div>
+              <div className="min-w-0">
+                <div className="font-semibold text-lg text-slate-50">{review.title}</div>
                 <div className="text-sm text-ink-muted">{review.subtitle}</div>
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-5">
               {review.stats.map(s => <Stat key={s.label} label={s.label} value={s.value} />)}
             </div>
-            <ul className="space-y-2">
+            <ul className="space-y-2 mt-5">
               {review.chapters.map((c, i) => (
                 <li key={i} className="rounded-xl border border-line-soft p-3">
                   <div className="flex items-center gap-2 mb-1">
@@ -4171,15 +5793,18 @@ function SeasonReviewSection({ save, updateActive }: { save: Save; updateActive:
               ))}
             </ul>
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
       {archive.length > 1 && (
-        <Card title="Archivio stagioni">
-          <ul className="space-y-1 text-sm">
-            {archive.slice(1, 8).map(a => (
-              <li key={a.season} className="flex justify-between border-b border-line-soft py-1.5">
-                <span>Stagione {a.season} · voto {a.grade}</span>
-                <span className="text-xs text-ink-muted truncate max-w-[14rem]">{a.subtitle}</span>
+        <Card title="Archivio stagioni" padded={false}>
+          <ul>
+            {archive.slice(1, 8).map((a, i) => (
+              <li key={a.season} className="relative flex gap-3.5 px-4 py-3 border-b border-line-soft last:border-0 hover:bg-bg-elevated/40 transition-colors">
+                <span className="tl-node tl-node-done">{a.grade}</span>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-200">Stagione {a.season}</div>
+                  <div className="text-xs text-ink-muted truncate max-w-[16rem]">{a.subtitle}</div>
+                </div>
               </li>
             ))}
           </ul>
@@ -4192,27 +5817,37 @@ function SeasonReviewSection({ save, updateActive }: { save: Save; updateActive:
 function HighlightsSection({ save }: { save: Save }) {
   const list = getHighlights(save);
   return (
-    <Card title="Vault highlight" subtitle="I momenti che restano nella carriera">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Carriera"
+        title="Vault highlight"
+        subtitle="I momenti che restano: vittorie, derby, trasferimenti e podi della carriera."
+        stats={[{ label: 'Highlight', value: list.length, accent: 'gold' }]}
+      />
       {list.length === 0 ? (
-        <EmptyState title="Ancora nessun highlight" hint="Vittorie, derby, trasferimenti e podi finiscono qui." />
+        <Card>
+          <EmptyState title="Ancora nessun highlight" hint="Vittorie, derby, trasferimenti e podi finiscono qui automaticamente." />
+        </Card>
       ) : (
-        <ul className="space-y-2 text-sm">
-          {list.map(h => (
-            <li key={h.id} className="flex gap-3 border-b border-line-soft pb-2">
-              <span className="text-lg">{kindIcon(h.kind)}</span>
-              <div className="min-w-0 flex-1">
-                <div className="font-medium">{h.title}</div>
-                <div className="text-xs text-ink-muted">{h.body}</div>
-              </div>
-              <div className="text-[10px] text-ink-dim shrink-0 text-right">
-                <div>S{h.season}</div>
-                <div>{dateLabel(h.date)}</div>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <Card padded={false}>
+          <ul>
+            {list.map(h => (
+              <li key={h.id} className="flex gap-3.5 px-4 py-3 border-b border-line-soft last:border-0 hover:bg-bg-elevated/40 transition-colors">
+                <span className="h-9 w-9 shrink-0 rounded-lg bg-bg-elevated border border-line grid place-items-center text-lg">{kindIcon(h.kind)}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-sm text-slate-100">{h.title}</div>
+                  <div className="text-xs text-ink-muted mt-0.5">{h.body}</div>
+                </div>
+                <div className="text-[12px] text-ink-dim shrink-0 text-right tabular-nums">
+                  <div>S{h.season}</div>
+                  <div>{dateLabel(h.date)}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -4226,16 +5861,27 @@ function ClubFacilitiesSection({ save, updateActive }: { save: Save; updateActiv
   const infra = getClubInfra(save);
   const [msg, setMsg] = useState('');
   return (
-    <div className="space-y-4">
-      <Card title="Infrastrutture del club" subtitle={`Cassa ${formatMoney(save.finances.balance)}`}>
-        {msg && <div className="text-xs text-accent mb-2">{msg}</div>}
-        <ul className="space-y-3 text-sm">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Club"
+        title="Infrastrutture"
+        subtitle="Ogni struttura migliora un'area: stadio → incassi, training → recupero, youth → crescita, medical → guarigioni, scouting → crediti."
+        stats={[
+          { label: 'Cassa', value: formatMoney(save.finances.balance), accent: 'brand' },
+        ]}
+      />
+      {msg && <div className="text-xs text-accent">{msg}</div>}
+      <Card padded={false}>
+        <ul>
           {infra.facilities.map(f => (
-            <li key={f.kind} className="flex items-center justify-between gap-3 border-b border-line-soft pb-2">
-              <div className="min-w-0">
-                <div className="font-medium">{facilityLabel(f.kind)}</div>
-                <div className="text-xs text-ink-muted">Livello {f.level}/5 · upgrade {formatMoney(f.upgradeCost)}</div>
-                <ProgressBar value={f.level * 20} className="mt-1 max-w-xs" />
+            <li key={f.kind} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-3 hover:bg-bg-elevated/40 transition-colors">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{facilityLabel(f.kind)}</span>
+                  <Badge tone={f.level >= 4 ? 'ok' : f.level >= 2 ? 'brand' : 'soft'}>Liv. {f.level}/5</Badge>
+                </div>
+                <div className="text-xs text-ink-muted mt-0.5">Upgrade {formatMoney(f.upgradeCost)}</div>
+                <ProgressBar value={f.level * 20} className="mt-1.5 max-w-xs" />
               </div>
               <Button
                 disabled={f.level >= 5 || save.finances.balance < f.upgradeCost}
@@ -4246,9 +5892,6 @@ function ClubFacilitiesSection({ save, updateActive }: { save: Save; updateActiv
             </li>
           ))}
         </ul>
-        <p className="text-xs text-ink-muted mt-3">
-          Stadio → capienza e incassi · Training → recupero fatica · Youth → crescita primavera · Medical → guarigioni · Scouting → crediti report
-        </p>
       </Card>
     </div>
   );
@@ -4264,11 +5907,17 @@ function TeamTalkSection({ save, updateActive, setTab }: {
   const tones: TalkTone[] = ['calm', 'motivational', 'aggressive', 'tactical', 'fear'];
   const [msg, setMsg] = useState(last?.message ?? '');
   return (
-    <div className="space-y-4">
-      <Card title="Discorso nello spogliatoio" subtitle="Scegli il tono prima del fischio d'inizio">
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Match Day"
+        title="Discorso pre-gara"
+        subtitle="Il tono giusto cambia morale, forma e aggressività della squadra prima del fischio d'inizio."
+        actions={last ? <Badge tone={last.moraleDelta >= 0 ? 'ok' : 'bad'}>Ultimo: {talkToneLabel(last.tone)}</Badge> : undefined}
+      />
+      <Card>
         <div className="flex flex-wrap gap-2 mb-4">
           {tones.map(t => (
-            <Button key={t} variant="subtle" onClick={() => updateActive(s => {
+            <Button key={t} variant={t === last?.tone ? 'primary' : 'subtle'} onClick={() => updateActive(s => {
               const r = deliverTeamTalk(s, t);
               setMsg(`${talkToneLabel(t)}: ${r.message}`);
             })}>{talkToneLabel(t)}</Button>
@@ -4297,37 +5946,45 @@ function NationalTeamSection({ save }: { save: Save }) {
   const away = club ? clubOnDuty(save, club.id) : [];
   const caps = save.controlledAthleteId ? capsOf(save, save.controlledAthleteId) : [];
   return (
-    <div className="space-y-4">
-      <Card
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Internazionale"
         title={report ? `Nazionale ${report.nationName}` : 'Nazionale'}
         subtitle={report?.windowLabel
           ? (report.onDuty ? `In ritiro · ${report.windowLabel}` : report.nextMonth ? `Prossima finestra: mese ${report.nextMonth}` : report.windowLabel)
           : 'Finestre FIFA: marzo, giugno, settembre, novembre'}
-      >
+        stats={report && save.mode === 'football_player'
+          ? [
+            { label: 'Convocato', value: report.called ? 'Sì' : 'No', accent: report.called ? 'ok' : 'warn' },
+            { label: 'Presenze', value: caps.length },
+            { label: 'Gol', value: caps.reduce((s, c) => s + c.goals, 0), accent: 'gold' },
+          ]
+          : undefined}
+      />
+      <Card padded={false}>
         {save.mode === 'football_player' && report && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
+          <div className="px-4 py-3 border-b border-line-soft">
+            <div className="flex flex-wrap gap-2 items-center">
               <Badge tone={report.called ? 'ok' : 'soft'}>{report.called ? 'Convocato' : 'Non convocato'}</Badge>
-              <Stat label="Presenze" value={caps.length} />
-              <Stat label="Gol" value={caps.reduce((s, c) => s + c.goals, 0)} />
-            </div>
-            {caps.length === 0 && (
-              <p className="text-sm text-ink-muted">
+              <span className="text-xs text-ink-muted">
                 Il CT guarda forma, OVR e minuti. Una buona stagione al club apre la porta.
-              </p>
-            )}
+              </span>
+            </div>
           </div>
         )}
         {club && (
-          <div className="mt-3">
+          <div className="px-4 py-3">
             <SectionTitle>Convocati del club</SectionTitle>
             {away.length === 0
               ? <p className="text-sm text-ink-muted mt-1">Nessuno in ritiro in questa finestra.</p>
               : (
-                <ul className="mt-2 space-y-1 text-sm">
+                <ul className="mt-2">
                   {away.map(p => (
-                    <li key={p.id} className="flex justify-between border-b border-line-soft py-1.5">
-                      <span>{p.firstName} {p.lastName}</span>
+                    <li key={p.id} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 py-2">
+                      <div className="flex items-center gap-2.5">
+                        <Avatar seed={p.id} label={p.firstName[0] + p.lastName[0]} size={26} />
+                        <span className="text-sm">{p.firstName} {p.lastName}</span>
+                      </div>
                       <Badge tone="brand">{p.nationality}</Badge>
                     </li>
                   ))}
@@ -4337,11 +5994,11 @@ function NationalTeamSection({ save }: { save: Save }) {
         )}
       </Card>
       {caps.length > 0 && (
-        <Card title="Storico caps" subtitle={`${caps.length} presenze`}>
-          <ul className="space-y-1 text-sm">
+        <Card title="Storico caps" subtitle={`${caps.length} presenze`} padded={false}>
+          <ul>
             {caps.slice().reverse().slice(0, 16).map((c, i) => (
-              <li key={`${c.date}-${i}`} className="flex items-center justify-between border-b border-line-soft py-1.5">
-                <span>
+              <li key={`${c.date}-${i}`} className="flex items-center justify-between gap-2 border-b border-line-soft last:border-0 px-4 py-2.5 hover:bg-bg-elevated/40">
+                <span className="text-sm truncate">
                   {dateLabel(c.date)} · vs {c.opponent} · {c.score}
                   {c.goals ? ` · ${c.goals} gol` : ''}
                 </span>
@@ -4366,13 +6023,18 @@ function MyCareerSection({ save, updateActive }: { save: Save; updateActive: (m:
   if (!p) return <EmptyState title="Giocatore non trovato" />;
   const focuses: GrowthFocus[] = ['balanced', 'pace', 'shooting', 'passing', 'dribbling', 'defending', 'physical'];
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <Stat label="OVR" value={p.overall} accent="brand" />
-        <Stat label="POT" value={p.potential} />
-        <Stat label="Happiness" value={Math.round(st.happiness)} accent={st.happiness >= 60 ? 'ok' : 'warn'} />
-        <Stat label="Media heat" value={Math.round(st.mediaHeat)} />
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="La tua carriera"
+        title="Il mio percorso"
+        subtitle="Crescita, felicità e obiettivi personali: il focus indirizza l'allenamento settimanale."
+        stats={[
+          { label: 'OVR', value: p.overall, accent: 'brand' },
+          { label: 'POT', value: p.potential },
+          { label: 'Happiness', value: Math.round(st.happiness), accent: st.happiness >= 60 ? 'ok' : 'warn' },
+          { label: 'Media heat', value: Math.round(st.mediaHeat), accent: st.mediaHeat >= 60 ? 'gold' : 'ink' },
+        ]}
+      />
       <Card title="Focus di crescita" subtitle="Influenza l'allenamento settimanale">
         <div className="flex flex-wrap gap-2">
           {focuses.map(f => (
@@ -4381,29 +6043,35 @@ function MyCareerSection({ save, updateActive }: { save: Save; updateActive: (m:
           ))}
         </div>
       </Card>
-      <Card title="Obiettivi personali">
-        <ul className="space-y-2 text-sm">
-          {st.goals.map(g => (
-            <li key={g.id} className="border-b border-line-soft pb-2">
-              <div className="flex justify-between mb-1">
-                <span className="font-medium">{g.label}</span>
-                <Badge tone={g.done ? 'ok' : 'soft'}>{g.progress}/{g.target}</Badge>
-              </div>
-              <ProgressBar value={(g.progress / Math.max(1, g.target)) * 100} accent={g.done ? 'ok' : 'brand'} />
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card title="Stats stagione">
-        <div className="grid grid-cols-3 gap-2">
-          <Stat label="Presenze" value={p.seasonStats.appearances} />
-          <Stat label="Gol" value={p.seasonStats.goals} accent="gold" />
-          <Stat label="Assist" value={p.seasonStats.assists} />
-          <Stat label="Media" value={p.seasonStats.avgRating.toFixed(1)} />
-          <Stat label="Gialli" value={p.seasonStats.yellows} />
-          <Stat label="Morale" value={Math.round(p.morale)} />
-        </div>
-      </Card>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Obiettivi personali" padded={false}>
+          {st.goals.length === 0 ? (
+            <EmptyState title="Nessun obiettivo personale" hint="Gli obiettivi si generano con la stagione." />
+          ) : (
+            <ul className="px-4 py-2">
+              {st.goals.map(g => (
+                <li key={g.id} className="border-b border-line-soft last:border-0 py-2.5">
+                  <div className="flex justify-between mb-1.5">
+                    <span className="font-medium text-sm">{g.label}</span>
+                    <Badge tone={g.done ? 'ok' : 'soft'}>{g.progress}/{g.target}</Badge>
+                  </div>
+                  <ProgressBar value={(g.progress / Math.max(1, g.target)) * 100} accent={g.done ? 'ok' : 'brand'} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Stats stagione">
+          <div className="grid grid-cols-3 gap-2">
+            <Stat label="Presenze" value={p.seasonStats.appearances} />
+            <Stat label="Gol" value={p.seasonStats.goals} accent="gold" />
+            <Stat label="Assist" value={p.seasonStats.assists} />
+            <Stat label="Media" value={p.seasonStats.avgRating.toFixed(1)} />
+            <Stat label="Gialli" value={p.seasonStats.yellows} />
+            <Stat label="Morale" value={Math.round(p.morale)} />
+          </div>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -4411,31 +6079,35 @@ function MyCareerSection({ save, updateActive }: { save: Save; updateActive: (m:
 function StoryArcSection({ save, updateActive }: { save: Save; updateActive: (m: (s: Save) => void) => void }) {
   const arcs = activeArcs(save);
   return (
-    <div className="space-y-4">
-      <Card title="Archi narrativi" subtitle="Storie che evolvono con i tuoi risultati"
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Narrativa"
+        title="Archi narrativi"
+        subtitle="Storie che evolvono con i tuoi risultati: crisi, corse europee, race ranking."
+        stats={[{ label: 'Archi attivi', value: arcs.length, accent: 'brand' }]}
         actions={<Button variant="subtle" onClick={() => updateActive(s => {
           tickStoryArcs(s, new Rng(`${s.id}:story:${s.world.dayIndex}`));
         })}>Aggiorna</Button>}
-      >
-        {arcs.length === 0 ? (
-          <EmptyState title="Nessun arco attivo" hint="Avanza le settimane: crisi, corsa europea, race ranking…" />
-        ) : (
-          <ul className="space-y-3">
-            {arcs.map(a => (
-              <li key={a.id} className="rounded-xl border border-line-soft p-3">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <div className="font-semibold">{a.title}</div>
-                  <Badge tone={a.tone === 'ok' ? 'ok' : a.tone === 'warn' ? 'warn' : a.tone === 'bad' ? 'bad' : a.tone === 'brand' ? 'brand' : 'soft'}>
-                    Cap. {a.stage}/{a.maxStage}
-                  </Badge>
-                </div>
-                <p className="text-sm text-ink-muted">{a.body}</p>
-                <ProgressBar value={(a.stage / a.maxStage) * 100} className="mt-2" />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      />
+      {arcs.length === 0 ? (
+        <Card>
+          <EmptyState title="Nessun arco attivo" hint="Avanza le settimane: crisi, corsa europea e duelli di classifica diventano storie." />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {arcs.map(a => (
+            <Card
+              key={a.id}
+              kicker={`Capitolo ${a.stage} di ${a.maxStage}`}
+              title={a.title}
+              actions={<Badge tone={a.tone === 'ok' ? 'ok' : a.tone === 'warn' ? 'warn' : a.tone === 'bad' ? 'bad' : a.tone === 'brand' ? 'brand' : 'soft'}>{a.tone}</Badge>}
+            >
+              <p className="text-sm text-ink-muted leading-relaxed">{a.body}</p>
+              <ProgressBar value={(a.stage / a.maxStage) * 100} className="mt-3" />
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -4448,38 +6120,49 @@ function TennisRaceSection({ save }: { save: Save }) {
   const user = userRaceStatus(save);
   const cut = raceCutLine(list);
   return (
-    <div className="space-y-4">
-      {user && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <Stat label="Tua pos." value={`#${user.rank}`} accent="brand" />
-          <Stat label="Race pt" value={user.points} />
-          <Stat label="Gap Finals" value={user.inFinals ? 'IN' : user.gapToFinals} accent={user.inFinals ? 'ok' : 'warn'} />
-          <Stat label="Cut top8" value={cut} />
-        </div>
-      )}
-      <Card title="Race to Finals" subtitle="Top 8 accedono alle Finals di fine anno">
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr className="text-xs uppercase text-ink-muted border-b border-line">
-              <th className="text-left px-2 py-2">#</th>
-              <th className="text-left px-2 py-2">Giocatore</th>
-              <th className="px-2 py-2">Race</th>
-              <th className="px-2 py-2">Rank</th>
-              <th className="px-2 py-2">Titoli</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map(e => (
-              <tr key={e.playerId} className={`border-b border-line-soft ${e.isUser ? 'bg-accent/10' : ''}`}>
-                <td className="px-2 py-2 font-bold">{e.rank}</td>
-                <td className="px-2 py-2 font-medium">{e.name}</td>
-                <td className="px-2 py-2 text-center"><Badge tone={e.rank <= 8 ? 'ok' : 'soft'}>{e.racePoints}</Badge></td>
-                <td className="px-2 py-2 text-center text-ink-muted">#{e.ranking}</td>
-                <td className="px-2 py-2 text-center">{e.titles}</td>
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Circuito"
+        title="Race to Finals"
+        subtitle="Top 8 accedono alle Finals di fine anno. La race conta solo i punti della stagione in corso."
+        stats={user ? [
+          { label: 'Tua pos.', value: `#${user.rank}`, accent: 'brand' },
+          { label: 'Race pt', value: user.points },
+          { label: 'Gap Finals', value: user.inFinals ? 'IN' : user.gapToFinals, accent: user.inFinals ? 'ok' : 'warn' },
+          { label: 'Cut top8', value: cut },
+        ] : undefined}
+      />
+      <Card padded={false}>
+        <GameTable
+          count={list.length}
+          head={(
+            <thead>
+              <tr>
+                <th className="w-14">#</th>
+                <th>Giocatore</th>
+                <th className="tbl-center">Race</th>
+                <th className="tbl-center">Rank</th>
+                <th className="tbl-center">Titoli</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+          )}
+          renderRow={(i) => {
+            const e = list[i];
+            return (
+              <>
+                <td className="pl-4">
+                  <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-[13px] font-black tabular-nums ${e.rank <= 8 ? 'bg-ok/15 text-ok' : 'text-ink-dim'}`}>
+                    {e.rank}
+                  </span>
+                </td>
+                <td className="font-medium">{e.name}</td>
+                <td className="tbl-center"><Badge tone={e.rank <= 8 ? 'ok' : 'soft'}>{e.racePoints}</Badge></td>
+                <td className="tbl-center text-ink-muted">#{e.ranking}</td>
+                <td className="tbl-center text-ink-muted">{e.titles}</td>
+              </>
+            );
+          }}
+        />
       </Card>
     </div>
   );
@@ -4492,30 +6175,42 @@ function F1AcademySection({ save, updateActive }: { save: Save; updateActive: (m
   const [msg, setMsg] = useState('');
   // ensure on view
   const list = getAcademy(save).length ? getAcademy(save) : [];
+  const ready = list.filter(d => d.ready || d.pace >= 72).length;
   return (
-    <div className="space-y-4">
-      <Card title="Junior Academy" subtitle="Sviluppa talenti e promuovili sul sedile"
+    <div className="space-y-5">
+      <PageHeader
+        kicker="Scuderia"
+        title="Junior Academy"
+        subtitle="Sviluppa talenti settimana dopo settimana e promuovili sul sedile quando sono pronti."
+        stats={[
+          { label: 'Juniores', value: list.length },
+          { label: 'Pronti', value: ready, accent: ready > 0 ? 'ok' : 'ink' },
+        ]}
         actions={<Button variant="subtle" onClick={() => updateActive(s => {
           ensureAcademy(s, new Rng(`${s.id}:acd`));
           setMsg('Academy aggiornata');
         })}>Refresh roster</Button>}
-      >
-        {msg && <div className="text-xs text-accent mb-2">{msg}</div>}
+      />
+      {msg && <div className="text-xs text-accent">{msg}</div>}
+      <Card padded={false}>
         {list.length === 0 ? (
           <EmptyState title="Nessun junior" hint="Clicca Refresh o avanza una settimana."
             action={<Button onClick={() => updateActive(s => { ensureAcademy(s, new Rng(`${s.id}:acd0`)); })}>Genera</Button>}
           />
         ) : (
-          <ul className="space-y-2 text-sm">
+          <ul>
             {list.map(d => (
-              <li key={d.id} className="flex items-center justify-between border-b border-line-soft pb-2 gap-2">
-                <div>
-                  <div className="font-medium">{d.firstName} {d.lastName}</div>
-                  <div className="text-xs text-ink-muted">
-                    {d.nationality} · {d.age}a · pace {Math.round(d.pace)} · pot {d.potential} · {d.weeksInAcademy} sett
-                    {d.ready ? ' · READY' : ''}
+              <li key={d.id} className="flex items-center justify-between gap-3 border-b border-line-soft last:border-0 px-4 py-3 hover:bg-bg-elevated/40 transition-colors">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <Avatar seed={d.id} label={d.firstName[0] + d.lastName[0]} size={28} />
+                    <span className="font-medium truncate">{d.firstName} {d.lastName}</span>
+                    {d.ready && <Badge tone="ok">READY</Badge>}
                   </div>
-                  <ProgressBar value={(d.pace / Math.max(1, d.potential)) * 100} className="mt-1 max-w-xs" />
+                  <div className="text-xs text-ink-muted mt-0.5">
+                    {d.nationality} · {d.age}a · pace {Math.round(d.pace)} · pot {d.potential} · {d.weeksInAcademy} sett
+                  </div>
+                  <ProgressBar value={(d.pace / Math.max(1, d.potential)) * 100} className="mt-1.5 max-w-xs" />
                 </div>
                 <Button
                   disabled={!d.ready && d.pace < 72}

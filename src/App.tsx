@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
 import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
-import Navbar from '@/components/layout/Navbar';
 import Home from '@/pages/Home';
 import NewCareer from '@/pages/NewCareer';
 import Career from '@/pages/Career/Career';
 import Saves from '@/pages/Saves';
 import Settings from '@/pages/Settings';
 import Database from '@/pages/Database';
+import Guida from '@/pages/Guida';
+import Preview from '@/pages/Preview';
 import Toast from '@/components/ui/Toast';
 import { useGameStore } from '@/store/useGameStore';
 import { purgeOrphanedSaves } from '@/lib/storage/save';
@@ -15,12 +16,9 @@ function PublicLayout() {
   const { pathname } = useLocation();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (
-    <>
-      <Navbar />
-      <main className="pt-14">
-        <Outlet />
-      </main>
-    </>
+    <main>
+      <Outlet />
+    </main>
   );
 }
 
@@ -40,12 +38,14 @@ export default function App() {
   return (
     <>
       <Routes>
+        <Route path="/" element={<Home />} />
         <Route element={<PublicLayout />}>
-          <Route path="/" element={<Home />} />
           <Route path="/saves" element={<Saves />} />
           <Route path="/database" element={<Database />} />
+          <Route path="/guida" element={<Guida />} />
           <Route path="/settings" element={<Settings />} />
         </Route>
+        <Route path="/preview" element={<Preview />} />
         <Route path="/new" element={<NewCareer />} />
         <Route path="/career/:id/*" element={<Career />} />
         <Route path="*" element={<Navigate to="/" replace />} />

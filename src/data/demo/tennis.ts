@@ -1,4 +1,4 @@
-import { NAME_POOLS } from '@/data/names';
+import { NAME_POOLS, pickFirstName, pickLastName } from '@/data/names';
 import type {
   TennisPlayer, TennisStyle, TennisTechnical, TennisPhysical, TennisMental,
   SurfaceSkills, Surface, TennisTournament, TournamentCategory, TennisSeasonStats,
@@ -283,57 +283,59 @@ function rollAttributes(rng: Rng, overall: number, style: TennisStyle, age: numb
   return { technical, physical, mental, surfaceSkills };
 }
 
-const REAL_TOP: { first: string; last: string; nat: string; style: TennisStyle }[] = [
-  { first: 'Jannik', last: 'Sinner', nat: 'IT', style: 'aggressive_baseline' },
-  { first: 'Novak', last: 'Djokovic', nat: 'RS', style: 'allround' },
-  { first: 'Carlos', last: 'Alcaraz', nat: 'ES', style: 'aggressive_baseline' },
-  { first: 'Alexander', last: 'Zverev', nat: 'DE', style: 'big_server' },
-  { first: 'Daniil', last: 'Medvedev', nat: 'RU', style: 'counterpuncher' },
-  { first: 'Taylor', last: 'Fritz', nat: 'US', style: 'big_server' },
-  { first: 'Casper', last: 'Ruud', nat: 'NO', style: 'aggressive_baseline' },
-  { first: 'Stefanos', last: 'Tsitsipas', nat: 'GR', style: 'aggressive_baseline' },
-  { first: 'Andrey', last: 'Rublev', nat: 'RU', style: 'aggressive_baseline' },
-  { first: 'Holger', last: 'Rune', nat: 'DK', style: 'aggressive_baseline' },
-  { first: 'Alex', last: 'de Minaur', nat: 'AU', style: 'counterpuncher' },
-  { first: 'Ben', last: 'Shelton', nat: 'US', style: 'big_server' },
-  { first: 'Tommy', last: 'Paul', nat: 'US', style: 'aggressive_baseline' },
-  { first: 'Hubert', last: 'Hurkacz', nat: 'PL', style: 'big_server' },
-  { first: 'Arthur', last: 'Fils', nat: 'FR', style: 'aggressive_baseline' },
-  { first: 'Lorenzo', last: 'Musetti', nat: 'IT', style: 'allround' },
-  { first: 'Jack', last: 'Draper', nat: 'GB', style: 'aggressive_baseline' },
-  { first: 'Grigor', last: 'Dimitrov', nat: 'BG', style: 'allround' },
-  { first: 'Frances', last: 'Tiafoe', nat: 'US', style: 'aggressive_baseline' },
-  { first: 'Ugo', last: 'Humbert', nat: 'FR', style: 'aggressive_baseline' },
-  { first: 'Felix', last: 'Auger-Aliassime', nat: 'CA', style: 'aggressive_baseline' },
-  { first: 'Jiri', last: 'Lehecka', nat: 'CZ', style: 'aggressive_baseline' },
-  { first: 'Karen', last: 'Khachanov', nat: 'RU', style: 'aggressive_baseline' },
-  { first: 'Sebastian', last: 'Korda', nat: 'US', style: 'aggressive_baseline' },
-  { first: 'Matteo', last: 'Arnaldi', nat: 'IT', style: 'aggressive_baseline' },
-  { first: 'Tomas', last: 'Machac', nat: 'CZ', style: 'aggressive_baseline' },
-  { first: 'Francisco', last: 'Cerundolo', nat: 'AR', style: 'aggressive_baseline' },
-  { first: 'Alejandro', last: 'Tabilo', nat: 'CL', style: 'aggressive_baseline' },
-  { first: 'Giovanni', last: 'Mpetshi Perricard', nat: 'FR', style: 'big_server' },
-  { first: 'Matteo', last: 'Berrettini', nat: 'IT', style: 'big_server' },
-  { first: 'Tallon', last: 'Griekspoor', nat: 'NL', style: 'aggressive_baseline' },
-  { first: 'Jordan', last: 'Thompson', nat: 'AU', style: 'counterpuncher' },
-  { first: 'Lorenzo', last: 'Sonego', nat: 'IT', style: 'aggressive_baseline' },
-  { first: 'Sebastian', last: 'Baez', nat: 'AR', style: 'counterpuncher' },
-  { first: 'Nicolas', last: 'Jarry', nat: 'CL', style: 'big_server' },
-  { first: 'Fabian', last: 'Marozsan', nat: 'HU', style: 'aggressive_baseline' },
-  { first: 'Alexei', last: 'Popyrin', nat: 'AU', style: 'aggressive_baseline' },
-  { first: 'Marcos', last: 'Giron', nat: 'US', style: 'aggressive_baseline' },
-  { first: 'Nuno', last: 'Borges', nat: 'PT', style: 'aggressive_baseline' },
-  { first: 'Flavio', last: 'Cobolli', nat: 'IT', style: 'aggressive_baseline' },
-  { first: 'Jan-Lennard', last: 'Struff', nat: 'DE', style: 'big_server' },
-  { first: 'Zhizhen', last: 'Zhang', nat: 'CN', style: 'aggressive_baseline' },
-  { first: 'Miomir', last: 'Kecmanovic', nat: 'RS', style: 'aggressive_baseline' },
-  { first: 'Pedro', last: 'Martinez', nat: 'ES', style: 'counterpuncher' },
-  { first: 'Alexander', last: 'Bublik', nat: 'KZ', style: 'big_server' },
-  { first: 'Brandon', last: 'Nakashima', nat: 'US', style: 'aggressive_baseline' },
-  { first: 'Alejandro', last: 'Davidovich Fokina', nat: 'ES', style: 'aggressive_baseline' },
-  { first: 'David', last: 'Goffin', nat: 'BE', style: 'counterpuncher' },
-  { first: 'Alex', last: 'Michelsen', nat: 'US', style: 'aggressive_baseline' },
-  { first: 'Mariano', last: 'Navone', nat: 'AR', style: 'counterpuncher' },
+/** Top-30 ATP reali (27 ago 2026, post-US Open: Zverev campione) + nomi 31-50.
+ *  points/slams/titles/age verificati dove presenti, resto stimato dal motore. */
+const REAL_TOP: { first: string; last: string; nat: string; style: TennisStyle; points?: number; age?: number; slams?: number; titles?: number }[] = [
+  { first: 'Jannik', last: 'Sinner', nat: 'IT', style: 'aggressive_baseline', points: 12800, age: 25, slams: 5, titles: 30 },
+  { first: 'Alexander', last: 'Zverev', nat: 'DE', style: 'big_server', points: 7790, age: 29, slams: 2 },
+  { first: 'Carlos', last: 'Alcaraz', nat: 'ES', style: 'aggressive_baseline', points: 7160, age: 23, slams: 7, titles: 26 },
+  { first: 'Felix', last: 'Auger-Aliassime', nat: 'CA', style: 'aggressive_baseline', points: 4640, age: 26, slams: 0, titles: 9 },
+  { first: 'Novak', last: 'Djokovic', nat: 'RS', style: 'allround', points: 3770, age: 39, slams: 24, titles: 101 },
+  { first: 'Flavio', last: 'Cobolli', nat: 'IT', style: 'aggressive_baseline', points: 3720, age: 24, slams: 0 },
+  { first: 'Alex', last: 'de Minaur', nat: 'AU', style: 'counterpuncher', points: 3650, age: 27, slams: 0 },
+  { first: 'Daniil', last: 'Medvedev', nat: 'RU', style: 'counterpuncher', points: 3580, age: 30, slams: 1 },
+  { first: 'Ben', last: 'Shelton', nat: 'US', style: 'big_server', points: 3480, age: 23, slams: 0 },
+  { first: 'Taylor', last: 'Fritz', nat: 'US', style: 'big_server', points: 3475, age: 28, slams: 0 },
+  { first: 'Arthur', last: 'Fils', nat: 'FR', style: 'aggressive_baseline', points: 3140, age: 22, slams: 0 },
+  { first: 'Frances', last: 'Tiafoe', nat: 'US', style: 'aggressive_baseline', points: 2680, age: 28, slams: 0 },
+  { first: 'Rafael', last: 'Jodar', nat: 'ES', style: 'aggressive_baseline', points: 2671, age: 19, slams: 0 },
+  { first: 'Lorenzo', last: 'Musetti', nat: 'IT', style: 'allround', points: 2605, age: 24, slams: 0 },
+  { first: 'Learner', last: 'Tien', nat: 'US', style: 'counterpuncher', points: 2565, age: 20, slams: 0 },
+  { first: 'Alexander', last: 'Bublik', nat: 'KZ', style: 'big_server', points: 2525, age: 29, slams: 0 },
+  { first: 'Brandon', last: 'Nakashima', nat: 'US', style: 'aggressive_baseline', points: 2485, age: 25, slams: 0 },
+  { first: 'Jakub', last: 'Mensik', nat: 'CZ', style: 'big_server', points: 2445, age: 21, slams: 0 },
+  { first: 'Jiri', last: 'Lehecka', nat: 'CZ', style: 'aggressive_baseline', points: 2420, age: 24, slams: 0 },
+  { first: 'Casper', last: 'Ruud', nat: 'NO', style: 'aggressive_baseline', points: 2385, age: 27, slams: 0 },
+  { first: 'Tommy', last: 'Paul', nat: 'US', style: 'aggressive_baseline', points: 2225, age: 29, slams: 0 },
+  { first: 'Luciano', last: 'Darderi', nat: 'IT', style: 'counterpuncher', points: 2175, age: 24, slams: 0 },
+  { first: 'Valentin', last: 'Vacherot', nat: 'MC', style: 'aggressive_baseline', points: 2168, age: 27, slams: 0 },
+  { first: 'Andrey', last: 'Rublev', nat: 'RU', style: 'aggressive_baseline', points: 2080, age: 28, slams: 0 },
+  { first: 'Francisco', last: 'Cerundolo', nat: 'AR', style: 'aggressive_baseline', points: 1980, age: 28, slams: 0 },
+  { first: 'Joao', last: 'Fonseca', nat: 'BR', style: 'aggressive_baseline', points: 1800, age: 20, slams: 0 },
+  { first: 'Alejandro', last: 'Davidovich Fokina', nat: 'ES', style: 'aggressive_baseline', points: 1730, age: 27, slams: 0 },
+  { first: 'Alejandro', last: 'Tabilo', nat: 'CL', style: 'aggressive_baseline', points: 1688, age: 29, slams: 0 },
+  { first: 'Arthur', last: 'Rinderknech', nat: 'FR', style: 'big_server', points: 1683, age: 31, slams: 0 },
+  { first: 'Ignacio', last: 'Buse', nat: 'PE', style: 'aggressive_baseline', points: 1550, age: 22, slams: 0 },
+  { first: 'Holger', last: 'Rune', nat: 'DK', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Hubert', last: 'Hurkacz', nat: 'PL', style: 'big_server', slams: 0 },
+  { first: 'Jack', last: 'Draper', nat: 'GB', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Grigor', last: 'Dimitrov', nat: 'BG', style: 'allround', slams: 0 },
+  { first: 'Ugo', last: 'Humbert', nat: 'FR', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Sebastian', last: 'Korda', nat: 'US', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Matteo', last: 'Arnaldi', nat: 'IT', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Tomas', last: 'Machac', nat: 'CZ', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Giovanni', last: 'Mpetshi Perricard', nat: 'FR', style: 'big_server', slams: 0 },
+  { first: 'Matteo', last: 'Berrettini', nat: 'IT', style: 'big_server', slams: 0 },
+  { first: 'Tallon', last: 'Griekspoor', nat: 'NL', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Jordan', last: 'Thompson', nat: 'AU', style: 'counterpuncher', slams: 0 },
+  { first: 'Lorenzo', last: 'Sonego', nat: 'IT', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Sebastian', last: 'Baez', nat: 'AR', style: 'counterpuncher', slams: 0 },
+  { first: 'Nicolas', last: 'Jarry', nat: 'CL', style: 'big_server', slams: 0 },
+  { first: 'Fabian', last: 'Marozsan', nat: 'HU', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Alexei', last: 'Popyrin', nat: 'AU', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Marcos', last: 'Giron', nat: 'US', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Nuno', last: 'Borges', nat: 'PT', style: 'aggressive_baseline', slams: 0 },
+  { first: 'Jan-Lennard', last: 'Struff', nat: 'DE', style: 'big_server', slams: 0 },
 ];
 
 export function generateTennisPlayer(opts: { rng: Rng; ranking: number; top?: boolean; nationality?: string }): TennisPlayer {
@@ -342,22 +344,24 @@ export function generateTennisPlayer(opts: { rng: Rng; ranking: number; top?: bo
     Math.round(95 - Math.log10(ranking + 1) * 22 + rng.normal(0, 4)),
     35, 95,
   );
-  const age = rng.int(17, 36);
+  const drawnAge = rng.int(17, 36);
   const region = opts.nationality ?? (top ? rng.pick(['ES','IT','RS','US','FR','DE','AR','RU','AU','GR','PT','UA','GB','WORLD']) : rng.pick(['WORLD','ES','IT','FR','BR','AR','US','JP','KR','AU','DE','CZ','AR']));
   const pool = NAME_POOLS[region] ?? NAME_POOLS.WORLD;
 
-  const useReal = ranking <= REAL_TOP.length && REAL_TOP[ranking - 1];
+  const realEntry = ranking <= REAL_TOP.length ? REAL_TOP[ranking - 1] : undefined;
+  const useReal = !!realEntry;
+  const age = realEntry?.age ?? drawnAge;
   let first: string, last: string;
-  if (useReal) {
-    first = REAL_TOP[ranking - 1].first;
-    last = REAL_TOP[ranking - 1].last;
+  if (realEntry) {
+    first = realEntry.first;
+    last = realEntry.last;
   } else {
-    first = rng.pick(pool.first);
-    last = rng.pick(pool.last);
+    first = pickFirstName(rng, pool);
+    last = pickLastName(rng, pool);
   }
 
   const id = stableId('tp', last, first, useReal ? 'atp' : String(ranking));
-  const style = useReal ? REAL_TOP[ranking - 1].style : rng.pick(STYLES);
+  const style = realEntry ? realEntry.style : rng.pick(STYLES);
   const { technical, physical, mental, surfaceSkills } = rollAttributes(rng, overall, style, age);
   const potential = age <= 21 ? clamp(overall + rng.int(3, 12), 45, 98) : age <= 25 ? clamp(overall + rng.int(0, 4), 45, 95) : overall;
 
@@ -373,13 +377,15 @@ export function generateTennisPlayer(opts: { rng: Rng; ranking: number; top?: bo
   if (style === 'big_server') profileTags.push('Big Server');
   if (style === 'counterpuncher') profileTags.push('Counter Puncher');
 
-  const careerTitles = top ? rng.int(0, 25) : rng.int(0, 3);
-  const careerSlams = top ? rng.int(0, 8) : 0;
+  const drawnTitles = top ? rng.int(0, 25) : rng.int(0, 3);
+  const drawnSlams = top ? rng.int(0, 8) : 0;
+  const careerTitles = realEntry?.titles ?? drawnTitles;
+  const careerSlams = realEntry?.slams ?? drawnSlams;
   const prizeMoney = careerSlams * rng.int(2_500_000, 3_800_000) + careerTitles * rng.int(300_000, 1_200_000) + rankingPointsFor(ranking) * 80;
 
   return {
     id, kind: 'tennis_player',
-    firstName: first, lastName: last, nationality: useReal ? REAL_TOP[ranking - 1].nat : region, nationalityName: countryName(useReal ? REAL_TOP[ranking - 1].nat : region),
+    firstName: first, lastName: last, nationality: realEntry ? realEntry.nat : region, nationalityName: countryName(realEntry ? realEntry.nat : region),
     birthDate: randomBirthdate(rng, age), avatar: avatarDataUri(id, first[0] + last[0]),
     heightCm: rng.int(170, 200), weightKg: rng.int(64, 92),
     form: rng.int(-2, 2), fatigue: rng.int(0, 25), morale: rng.int(60, 85), confidence: rng.int(55, 85),
@@ -388,7 +394,7 @@ export function generateTennisPlayer(opts: { rng: Rng; ranking: number; top?: bo
     technical, physical, mental,
     surface: surfaceSkills,
     overall, potential,
-    ranking, rankingPoints: rankingPointsFor(ranking), racePoints: 0,
+    ranking, rankingPoints: realEntry?.points ?? rankingPointsFor(ranking), racePoints: 0,
     reputation: clamp(overall - 5 + rng.int(-3, 5), 30, 90),
     bestRanking: ranking,
     titles: careerTitles,
